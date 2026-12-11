@@ -1,9 +1,12 @@
 """Tiered context compression, diversity selection, and prompt output rendering."""
 
 import os
+import sys
 from pathlib import Path
 
 from attnroute.router_config import (
+    CONFIDENT_HOT_MIN_STREAK,
+    CONFIDENT_HOT_THRESHOLD,
     HINT_MAX_FILES,
     HINT_THRESHOLD,
     HOT_THRESHOLD,
@@ -17,6 +20,7 @@ from attnroute.router_config import (
     PINNED_FILES,
     REPO_MAP_TOKEN_BUDGET,
     SOURCE_MAX_CHARS,
+    SOURCE_MAX_FILE_SIZE,
     SOURCE_MAX_HOT_FILES,
     SOURCE_MAX_WARM_FILES,
     WARM_COMPRESSION_MAX_CHARS,
@@ -177,6 +181,7 @@ def _get_source_outline(file_path: str) -> str | None:
         return None
 
     # Try tree-sitter outline first
+    from attnroute.context_router import OUTLINER_AVAILABLE, extract_outline
     if OUTLINER_AVAILABLE and extract_outline:
         try:
             outline = extract_outline(full_path)

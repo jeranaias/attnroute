@@ -3,13 +3,6 @@
 import json
 from datetime import datetime
 
-CORPUS_PRUNE_DIRS = frozenset({
-    "projects", "file-history", "shell-snapshots", "paste-cache", "cache", "caches",
-    "downloads", "todos", "statsig", "telemetry", "sessions", "session-env", "debug",
-    "ide", "daemon", "jobs", "tasks", ".git", "node_modules", "__pycache__", "venv",
-    ".venv", "site-packages",
-})
-CORPUS_WALK_DIR_LIMIT = 4000
 import os
 import re
 import sys
@@ -22,6 +15,14 @@ _telemetry_imports, TELEMETRY_LIB_AVAILABLE = try_import(
 )
 if TELEMETRY_LIB_AVAILABLE:
     rotate_jsonl = _telemetry_imports["rotate_jsonl"]
+
+CORPUS_PRUNE_DIRS = frozenset({
+    "projects", "file-history", "shell-snapshots", "paste-cache", "cache", "caches",
+    "downloads", "todos", "statsig", "telemetry", "sessions", "session-env", "debug",
+    "ide", "daemon", "jobs", "tasks", ".git", "node_modules", "__pycache__", "venv",
+    ".venv", "site-packages",
+})
+CORPUS_WALK_DIR_LIMIT = 4000
 
 def count_markdown(root: Path, cap: int = 200) -> tuple[int, bool]:
     """How many .md files are under `root`? -> (count, capped)
@@ -677,8 +678,9 @@ def save_state(state_file: Path, state: dict) -> None:
 def get_decay_rate(file_path: str) -> float:
     """Get decay rate for a file. Prefers learned rhythm, then category, then default."""
     # Priority 1: Learned per-file rhythm from the intelligence engine
-    if LEARNER_AVAILABLE:
-        learner = get_learner()
+    from attnroute import context_router as _cr
+    if _cr.LEARNER_AVAILABLE:
+        learner = _cr.get_learner()
         if learner is not None:
             learned = learner.get_file_decay(file_path)
             if learned is not None:
