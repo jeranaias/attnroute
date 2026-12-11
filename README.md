@@ -103,6 +103,8 @@ attnroute is a **local, zero-egress hook suite for [Claude Code](https://github.
 
 ### Measured Scope & Performance
 
+* **Live dogfooding telemetry (`2026-10-04`–`2026-12-11`, `n = 145,949` hook events):** `p50 = 28.36 ms`, `p95 = 118.49 ms` across 144,802 timed calls (`58,154` / `57,848` A/B split on `output_cap`; `14,443` `read_ledger` checks). See [docs/PRODUCTION_TELEMETRY.md](docs/PRODUCTION_TELEMETRY.md).
+
 | Metric | Value | Notes |
 |--------|-------|-------|
 | **Component Compression** | 99.87% (Go, 556 files), 97.82% (Python, 30 files) | Ratio vs. all files concatenated (*not* a bill-saving claim) |
