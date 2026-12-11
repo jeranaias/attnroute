@@ -23,6 +23,8 @@ CORPUS_PRUNE_DIRS = frozenset({
     ".venv", "site-packages",
 })
 CORPUS_WALK_DIR_LIMIT = 4000
+_docs_root_cache: Path | None = None
+_docs_root_checked: bool = False
 
 def count_markdown(root: Path, cap: int = 200) -> tuple[int, bool]:
     """How many .md files are under `root`? -> (count, capped)
