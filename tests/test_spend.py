@@ -131,6 +131,15 @@ def test_what_is_older_than_the_window_is_left_out(run):
     assert run({"p/a.jsonl": [call("1", ago=3 * 86400, out=9), call("2", out=9)]}, days=1)["calls"] == 1
 
 
+def test_the_period_before_is_compared_only_when_all_of_it_is_there(run):
+    day = 86400
+    rows = [call("1", ago=13.9 * day, out=1_000_000), call("2", ago=8 * day, out=1_000_000),
+            call("3", out=1_000_000)]
+    r = run({"p/a.jsonl": rows})
+    assert (r["total"], r["previous"]) == (pytest.approx(20), pytest.approx(40))
+    assert run({"p/a.jsonl": rows[1:]})["previous"] is None
+
+
 def test_broken_lines_do_not_stop_the_report(tmp_path):
     (tmp_path / "a.jsonl").write_text('{"usage" broken\n[1,"usage"]\n{"message":{"usage":7,"id":"x"}}')
     assert "No Claude Code usage" in spend.render(spend.analyse(root=tmp_path))

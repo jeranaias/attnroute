@@ -21,7 +21,7 @@ try:
     from attnroute.telemetry_lib import windows_utf8_io
     windows_utf8_io()
 except ImportError:
-    VERSION = "1.3.0"
+    VERSION = "1.4.0"
     # Fallback UTF-8 setup for Windows
     if sys.platform == "win32":
         for stream in (sys.stdout, sys.stderr):
@@ -370,6 +370,60 @@ def write_settings(path: Path, data: dict) -> None:
                                  f"{path.with_suffix('.json.bak')}.")
 
 
+SKILL_MARK = "<!-- installed by attnroute init; `attnroute uninstall` removes it -->"
+
+
+def skill_file() -> Path:
+    return SETTINGS_FILE.parent / "skills" / "attnroute" / "SKILL.md"
+
+
+def install_skill() -> bool:
+    """Teach Claude Code to open the dashboard when it is asked to. -> whether it was written.
+    A skill of that name that is not ours is left alone."""
+    from attnroute.compat import safe_atomic_write
+    path = skill_file()
+    try:
+        if path.exists() and SKILL_MARK not in path.read_text(encoding="utf-8"):
+            return False
+    except (OSError, ValueError):
+        return False
+    command = f"{hook_python()} -m attnroute.cli"
+    return safe_atomic_write(path, f"""---
+name: attnroute
+description: Show the user where their Claude Code usage goes and what would lower it. Use when they ask to see their usage, spending, cost, tokens or limits, say "open attnroute" or "show me my usage", or ask why they are running out of usage.
+---
+{SKILL_MARK}
+
+Do this for the user. Never tell them to run a command themselves.
+
+1. Open the dashboard: `{command} ui --background`
+2. Get the numbers: `{command} spend --days 7` (use the period they asked for)
+3. Answer in a few plain lines: the total, the share that went to subagents, and the largest
+   finding with its amount. The amounts are API list prices. For someone on a subscription they
+   show usage, not a bill.
+4. Offer to make the change a finding suggests. Edit their settings only after they say yes, and
+   say what it could cost in quality.
+
+Findings marked what-if compare prices only. The findings overlap, so never add them up.
+
+If that Python path does not exist on this machine, use `attnroute` in its place.
+""")
+
+
+def remove_skill() -> bool:
+    path = skill_file()
+    if not path.exists():
+        return False
+    try:
+        if SKILL_MARK not in path.read_text(encoding="utf-8"):
+            return False
+        path.unlink()
+        path.parent.rmdir()                       # refuses when the user keeps files there
+    except (OSError, ValueError):
+        pass
+    return not path.exists()
+
+
 def uninstall() -> int:
     """Take attnroute's hooks out of Claude Code and Antigravity. Nothing else is touched."""
     # Everything is read before anything is written, so a broken file stops all of it.
@@ -385,6 +439,9 @@ def uninstall() -> int:
             write_settings(SETTINGS_FILE, settings)
             print(f"  Removed from {SETTINGS_FILE}")
             done += 1
+    if remove_skill():
+        print(f"  Removed {skill_file()}")
+        done += 1
     for path, entries in agy.items():
         if "attnroute" in entries:
             del entries["attnroute"]
@@ -568,6 +625,8 @@ def main(target: str = "auto", project_local: bool = False, router: bool | None 
         print(f"  Claude Code   {SETTINGS_FILE}")
         print("    + output cap       long command output is shortened, the full text is kept")
         print("    + handback         decisions you note survive a compaction")
+        if install_skill():
+            print('    + skill            ask Claude: "show me my usage"')
         if router:
             print("    + context router   suggests files on every prompt")
 
@@ -583,8 +642,9 @@ def main(target: str = "auto", project_local: bool = False, router: bool | None 
     print("""
   Starts with your next session.
 
-    attnroute ui          see where your usage goes
-    attnroute spend       the same, in the terminal
+    Ask Claude            "show me my usage"
+    attnroute ui          the same dashboard, by hand
+    attnroute spend       the numbers in the terminal
     attnroute uninstall   take the hooks out again
 """)
     return 0

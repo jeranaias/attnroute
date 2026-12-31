@@ -34,6 +34,10 @@ TOOLS = [
      "description": "Delete a note that is wrong or finished, by the id that get_notes shows.",
      "inputSchema": {"type": "object", "required": ["id", "project"], "properties": {
          "id": {"type": "string"}, "project": _PROJECT}}},
+    {"name": "open_dashboard",
+     "description": "Open the usage dashboard in the user's browser. Use it when they ask to see "
+                    "their Claude Code usage, cost or spending.",
+     "inputSchema": {"type": "object", "properties": {}}},
     {"name": "spend_report",
      "description": "Where this machine's Claude Code usage went, and what would lower it. Reads "
                     "local transcripts and sends nothing anywhere.",
@@ -48,6 +52,12 @@ def call_tool(name: str, args: dict) -> str:
     if name == "spend_report":
         from attnroute import spend
         return spend.render(spend.analyse(days=min(90.0, max(1.0, float(args.get("days") or 7)))))
+    if name == "open_dashboard":
+        from attnroute import ui
+        address = ui.background()
+        if not address:
+            raise ValueError(f"the dashboard did not start; see {ui.log_file()}")
+        return f"Opened {address} in the browser."
     if name not in {t["name"] for t in TOOLS}:
         raise ValueError(f"unknown tool: {name}")
     # Never guessed: apps start servers in their own folder or in the home folder.

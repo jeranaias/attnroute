@@ -10,8 +10,11 @@ Transcript text is never served: only totals, project names and the notes you sa
 """
 
 import json
+import os
 import secrets
 import socket
+import socketserver
+import subprocess
 import sys
 import threading
 import time
@@ -77,11 +80,15 @@ def recent_notes(limit: int = 6) -> list:
 class Server(ThreadingHTTPServer):
     # Windows lets two programs listen on one port when this is on, and either may get the request.
     allow_reuse_address = sys.platform != "win32"
+    last_request = 0.0
 
     def server_bind(self):
         if sys.platform == "win32":
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        super().server_bind()
+        # Not HTTPServer's own version: it looks up this computer's full network name, which can
+        # be slow and is used for nothing here.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def make_server(port: int = 0) -> ThreadingHTTPServer:
@@ -110,6 +117,7 @@ def make_server(port: int = 0) -> ThreadingHTTPServer:
 
         def refused(self, api: bool) -> bool:
             here = self.server.server_address[1]
+            self.server.last_request = time.monotonic()
             if self.headers.get("Host") not in (f"127.0.0.1:{here}", f"localhost:{here}"):
                 self.send(403, {"error": "wrong host"})
                 return True
@@ -162,7 +170,74 @@ def make_server(port: int = 0) -> ThreadingHTTPServer:
     return Server(("127.0.0.1", port), Handler)
 
 
-def serve(port: int = 0, open_browser: bool = True) -> int:
+def state_file() -> Path:
+    return Path.home() / ".claude" / "attn_state" / "ui.json"
+
+
+def log_file() -> Path:
+    """What a background dashboard printed, for when it did not start."""
+    return state_file().with_name("ui.log")
+
+
+def running() -> str | None:
+    """The address of a dashboard of this version that `background` started, if it answers."""
+    import urllib.request
+
+    from attnroute import __version__
+    try:
+        saved = json.loads(state_file().read_text(encoding="utf-8"))
+        address = saved["address"]
+        if saved["version"] != __version__ or not address.startswith("http://127.0.0.1:"):
+            return None
+        direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with direct.open(address, timeout=2) as r:
+            return address if b"<title>attnroute</title>" in r.read(4000) else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def background(open_browser: bool = True, wait: float = 15) -> str | None:
+    """Start the dashboard on its own, or find the one already running. -> its address
+
+    For an assistant that opens it for somebody: this returns at once, and the server stops by
+    itself a while after the page is closed.
+    """
+    address = running()
+    if address is None:
+        state_file().unlink(missing_ok=True)
+        command = [sys.executable, "-m", "attnroute.cli", "ui", "--no-open", "--idle", "15"]
+        log_file().parent.mkdir(parents=True, exist_ok=True)
+        with open(log_file(), "w", encoding="utf-8") as log:
+            quiet = {"stdin": subprocess.DEVNULL, "stdout": log, "stderr": log,
+                     "cwd": str(Path.home())}
+            if sys.platform == "win32":
+                # Out of the caller's job where that is allowed, or it would end with the caller.
+                flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+                try:
+                    subprocess.Popen(command, creationflags=flags
+                                     | subprocess.CREATE_BREAKAWAY_FROM_JOB, **quiet)
+                except OSError:
+                    subprocess.Popen(command, creationflags=flags, **quiet)
+            else:
+                subprocess.Popen(command, start_new_session=True, **quiet)
+        end = time.monotonic() + wait
+        while address is None and time.monotonic() < end:
+            time.sleep(0.2)
+            address = running()
+    if address and open_browser:
+        webbrowser.open(address)
+    return address
+
+
+def _stop_when_idle(server: Server, minutes: float) -> None:
+    while time.monotonic() - server.last_request < minutes * 60:
+        time.sleep(min(20, minutes * 60 / 4))
+    server.shutdown()
+
+
+def serve(port: int = 0, open_browser: bool = True, idle: float = 0) -> int:
+    from attnroute import __version__
+    from attnroute.compat import safe_atomic_write
     try:
         server = make_server(port)
     except OSError as exc:
@@ -171,6 +246,11 @@ def serve(port: int = 0, open_browser: bool = True) -> int:
     address = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"attnroute dashboard: {address}\nOnly this computer can open it. Ctrl+C stops it.",
           flush=True)
+    if idle:
+        server.last_request = time.monotonic()
+        safe_atomic_write(state_file(), json.dumps(
+            {"address": address, "version": __version__, "pid": os.getpid()}))
+        threading.Thread(target=_stop_when_idle, args=(server, idle), daemon=True).start()
     if open_browser:
         webbrowser.open(address)
     try:

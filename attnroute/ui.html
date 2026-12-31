@@ -58,30 +58,65 @@ details{margin-top:14px}summary{cursor:pointer;color:var(--soft);font-size:13px}
 #error{color:var(--bad)}[hidden]{display:none!important}
 @media (max-width:560px){.finding{grid-template-columns:1fr}.total{font-size:42px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+body{background:radial-gradient(900px 420px at 50% -140px,color-mix(in srgb,var(--main) 20%,transparent),transparent) no-repeat var(--page);min-height:100vh}
+h1{display:flex;align-items:center;gap:10px;font-size:17px;letter-spacing:-.01em}
+h1 svg{width:22px;height:22px}
+.card{box-shadow:0 1px 2px rgb(0 0 0/.05),0 10px 30px -18px rgb(0 0 0/.35);border-radius:14px}
+.range{background:var(--card);border-color:var(--line);border-radius:10px;padding:3px;gap:2px}
+.range button{border-radius:7px;padding:5px 13px}
+.hero{display:grid;grid-template-columns:1.35fr 1fr 1fr 1fr;padding:0;overflow:hidden}
+.hero>div{padding:22px 22px 20px;border-left:1px solid var(--line)}.hero>div:first-child{border-left:0}
+.hero .k{font-size:13px;color:var(--soft)}
+.hero .v{font-size:27px;font-weight:660;letter-spacing:-.015em;line-height:1.25;margin-top:4px;font-variant-numeric:tabular-nums}
+.hero .total{font-size:46px;margin-top:2px}
+.meter{height:6px;border-radius:3px;background:var(--line);margin-top:10px;overflow:hidden}.meter i{display:block;height:100%;background:var(--agents);border-radius:3px}
+.lead{border-color:color-mix(in srgb,var(--main) 55%,var(--line));margin-bottom:14px;padding:24px}
+.lead .tag{display:inline-block;font-size:12px;font-weight:650;color:var(--main);background:color-mix(in srgb,var(--main) 13%,transparent);border-radius:20px;padding:3px 11px;margin-bottom:12px}
+.lead .usd{font-size:36px;line-height:1.15;letter-spacing:-.02em}.lead h3{font-size:19px;letter-spacing:-.01em}
+.lead .finding{grid-template-columns:170px 1fr;border-top:0;padding-top:0}
+.fix{display:flex;gap:10px;align-items:stretch;margin-top:12px}.finding .fix code{flex:1;margin:0;min-width:0;border:1px solid var(--line);border-radius:8px}
+.copy{flex:none;border:1px solid var(--axis);border-radius:8px;background:none;color:var(--ink);font:inherit;font-size:13px;font-weight:600;padding:8px 13px;cursor:pointer}
+.copy:hover{border-color:var(--main)}.lead .copy{background:#1b64be;border-color:#1b64be;color:#fff}.lead .copy:hover{background:#1757ac}
+.row{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:9px 0;font-size:14px}.row b{font-weight:500;overflow-wrap:anywhere}.row span{font-variant-numeric:tabular-nums}
+.row .bar{grid-column:1/-1;height:5px;border-radius:3px;background:var(--line);overflow:hidden}.row .bar i{display:block;height:100%;background:var(--soft);border-radius:3px}
+.day i{transition:opacity .12s}
+@keyframes up{from{opacity:0;transform:translateY(8px)}}
+#spend:not([hidden])>*{animation:up .35s ease-out backwards}#spend>:nth-child(2){animation-delay:.05s}#spend>:nth-child(3){animation-delay:.1s}#spend>:nth-child(n+4){animation-delay:.15s}
+#status:not([hidden])::before{content:"";display:inline-block;width:13px;height:13px;margin-right:9px;vertical-align:-2px;border:2px solid var(--axis);border-top-color:var(--main);border-radius:50%;animation:spin .8s linear infinite}
+#status.done::before{display:none!important}
+@keyframes spin{to{transform:rotate(1turn)}}
+@media (max-width:760px){.hero{grid-template-columns:1fr 1fr 1fr}.hero>div:first-child{grid-column:1/-1;border-bottom:1px solid var(--line)}.hero>div:nth-child(2){border-left:0}}
+@media (max-width:560px){.hero>div{padding:16px 14px}.hero .v{font-size:20px}.lead .finding{grid-template-columns:1fr}.fix{flex-direction:column}.range button{padding:5px 10px}}
+@media (prefers-reduced-motion:reduce){*,*::before{animation:none!important}}
 </style>
 </head>
 <body>
 <main>
 <header>
-  <h1>attnroute</h1>
+  <h1><svg viewBox="0 0 22 22" aria-hidden="true"><rect x="1" y="11" width="5" height="10" rx="1.5" fill="var(--main)"/><rect x="8.5" y="1" width="5" height="20" rx="1.5" fill="var(--agents)"/><rect x="16" y="7" width="5" height="14" rx="1.5" fill="var(--main)"/></svg>attnroute</h1>
   <div class="range" role="group" aria-label="Period" id="range"></div>
 </header>
 <p id="status" role="status" class="soft">Reading your transcripts…</p>
 <p id="error" role="alert" hidden></p>
 <div id="spend" hidden>
-  <div class="total" id="total"></div>
-  <p id="summary"></p>
-  <p class="soft small">At API list prices. On a subscription this shows usage, not your bill.</p>
+  <div class="card hero">
+    <div><div class="k" id="period"></div><div class="total" id="total"></div><div class="small soft" id="change"></div></div>
+    <div><div class="k">Subagents</div><div class="v" id="share"></div><div class="meter"><i id="sharebar"></i></div></div>
+    <div><div class="k">Model calls</div><div class="v" id="calls"></div></div>
+    <div><div class="k">Saved by the output cap</div><div class="v" id="cap"></div><div class="small soft">estimate</div></div>
+  </div>
+  <p class="soft small" style="margin-top:10px">At API list prices. On a subscription this shows usage, not your bill. <span id="unpriced"></span></p>
   <section><h2>Where you could spend less</h2>
     <p class="soft small under">These overlap, so do not add them up.</p>
+    <div class="card lead" id="lead"></div>
     <div class="card" id="findings"></div></section>
   <section><h2>By day</h2><div class="card">
     <div class="legend"><span><i></i>Your sessions</span><span><i class="agents"></i>Subagents</span></div>
     <div class="chart" id="chart"></div><div class="days" id="days" aria-hidden="true"></div>
     <details><summary>Show as a table</summary><table id="daytable"></table></details></div></section>
   <section class="two">
-    <div><h2>By model</h2><div class="card"><table id="models"></table></div></div>
-    <div><h2>By project</h2><div class="card"><table id="projects"></table></div></div>
+    <div><h2>By model</h2><div class="card"><div id="models"></div></div></div>
+    <div><h2>By project</h2><div class="card"><div id="projects"></div></div></div>
   </section>
 </div>
 <section><h2>Switches</h2><p class="soft small under">Running sessions pick these up right away.</p><div class="card" id="switches"></div></section>
@@ -95,7 +130,7 @@ const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.te
 async function api(path,body){
   const r=await fetch(path,{method:body?"POST":"GET",headers:{"X-Attnroute-Token":TOKEN,"Content-Type":"application/json"},body:body&&JSON.stringify(body)});
   const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
-function fail(e){$("error").textContent=e instanceof TypeError?"The dashboard has stopped. Run attnroute ui again.":e.message;$("error").hidden=false;$("status").hidden=true}
+function fail(e){$("error").textContent=e instanceof TypeError?"The dashboard has stopped. Ask Claude to open it again, or run attnroute ui.":e.message;$("error").hidden=false;$("status").hidden=true}
 function table(node,head,rows){node.replaceChildren();const h=el("tr");head.forEach(t=>{const c=el("th",t);c.scope="col";h.append(c)});node.append(h);
   rows.forEach(r=>{const tr=el("tr");r.forEach(t=>tr.append(el("td",t)));node.append(tr)})}
 const short=d=>new Date(d+"T12:00").toLocaleDateString(undefined,{month:"short",day:"numeric"});
@@ -119,23 +154,31 @@ function chart(list){const c=$("chart"),top=Math.max(...list.map(d=>d.main+d.age
 let asked=0;
 async function load(days){const mine=++asked;
   document.querySelectorAll("#range button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.days==days));
-  $("status").textContent="Reading your transcripts…";$("status").hidden=false;$("error").hidden=true;
+  $("status").textContent="Reading your transcripts…";$("status").className="soft";$("status").hidden=false;$("error").hidden=true;
   let r;try{r=await api("/api/spend?days="+days)}catch(e){if(mine==asked)fail(e);return}
   if(mine!=asked)return;
   $("status").hidden=true;
-  if(!r.calls){$("spend").hidden=true;$("status").textContent="No Claude Code usage found in this period.";$("status").hidden=false;return}
-  $("spend").hidden=false;$("total").textContent=usd(r.total);
-  $("summary").textContent=`${r.calls.toLocaleString("en-US")} model calls. Subagents were ${Math.round(r.agent_usd/r.total*100)}% of it.`+
-    (r.cap.results?` The output cap kept about ${r.cap.tokens.toLocaleString("en-US")} tokens out, worth about ${usd(r.cap.usd)}.`:"")+
-    (Object.keys(r.unpriced).length?` Not counted, no known price: ${Object.keys(r.unpriced).join(", ")}.`:"");
-  const box=$("findings");box.replaceChildren();
-  r.findings.forEach(f=>{const d=el("div",null,"finding"),l=el("div"),x=el("div");
+  if(!r.calls){$("spend").hidden=true;$("status").textContent="No Claude Code usage found in this period.";$("status").className="soft done";$("status").hidden=false;return}
+  $("spend").hidden=false;$("period").textContent=days==1?"Last 24 hours":`Last ${days} days`;$("total").textContent=usd(r.total);
+  const was=r.previous,by=was?Math.round((r.total/was-1)*100):0;
+  $("change").textContent=was==null?"":by==0?"Same as the period before":`${Math.abs(by)}% ${by<0?"less":"more"} than the period before`;
+  $("share").textContent=Math.round(r.agent_usd/r.total*100)+"%";$("sharebar").style.width=r.agent_usd/r.total*100+"%";
+  $("calls").textContent=r.calls.toLocaleString("en-US");$("cap").textContent=r.cap.results?usd(r.cap.usd):"–";
+  $("unpriced").textContent=Object.keys(r.unpriced).length?`Not counted, no known price: ${Object.keys(r.unpriced).join(", ")}.`:"";
+  const lead=$("lead"),box=$("findings");lead.replaceChildren();box.replaceChildren();
+  r.findings.forEach((f,n)=>{const d=el("div",null,"finding"),l=el("div"),x=el("div");
     l.append(el("div",usd(f.usd),"usd"),el("div",f.kind=="measured"?"spent on this":"possible saving","soft small"));
-    x.append(el("h3",f.title),el("p",f.detail,"soft"),f.fix.startsWith("~")?el("code",f.fix):el("p",f.fix,"do"));d.append(l,x);box.append(d)});
-  if(!r.findings.length)box.append(el("p","Nothing worth changing was found.","soft"));
+    x.append(el("h3",f.title),el("p",f.detail,"soft"));
+    if(f.fix.startsWith("~")){const w=el("div",null,"fix"),b=el("button","Copy for Claude","copy");b.type="button";
+      b.onclick=async()=>{try{await navigator.clipboard.writeText("Please make this change to my Claude Code settings, and keep everything else as it is. "+f.fix);b.textContent="Copied"}catch{b.textContent="Couldn't copy"}setTimeout(()=>b.textContent="Copy for Claude",1800)};
+      w.append(el("code",f.fix),b);x.append(w)}else x.append(el("p",f.fix,"do"));
+    d.append(l,x);if(n)box.append(d);else lead.append(el("div","Biggest leak","tag"),d)});
+  if(!r.findings.length)lead.append(el("p","Nothing worth changing was found.","soft"));
+  box.hidden=r.findings.length<2;
   chart(fillDays(r.by_day,days+1,r.generated));
-  table($("models"),["Model","Cost"],r.by_model.map(m=>[m.name.replace("claude-",""),usd(m.usd)]));
-  table($("projects"),["Project","Cost"],r.by_project.map(m=>[m.name,usd(m.usd)]))}
+  bars($("models"),r.by_model.map(m=>({name:m.name.replace("claude-",""),usd:m.usd})));bars($("projects"),r.by_project)}
+function bars(node,list){node.replaceChildren();const top=Math.max(...list.map(x=>x.usd),.01);
+  list.forEach(x=>{const d=el("div",null,"row"),b=el("div",null,"bar"),i=el("i");i.style.width=x.usd/top*100+"%";b.append(i);d.append(el("b",x.name),el("span",usd(x.usd)),b);node.append(d)})}
 function drawSwitches(list){const box=$("switches"),active=document.activeElement&&document.activeElement.id;box.replaceChildren();
   list.forEach(s=>{const d=el("div",null,"switch"),t=el("div"),b=el("button"),n=el("div",s.title);n.id="t-"+s.name;b.id="s-"+s.name;
     t.append(n,el("p",s.locked?s.detail+" Set by an environment variable, so it can't be changed here.":s.detail,"soft small"));
@@ -144,6 +187,7 @@ function drawSwitches(list){const box=$("switches"),active=document.activeElemen
     d.append(t,b);box.append(d)});if(active&&$(active))$(active).focus()}
 [[1,"24 hours"],[7,"7 days"],[30,"30 days"],[90,"90 days"]].forEach(([d,t])=>{const b=el("button",t);b.type="button";b.dataset.days=d;b.onclick=()=>load(d);$("range").append(b)});
 load(7);
+setInterval(()=>api("/api/state").catch(()=>{}),240000);
 api("/api/state").then(s=>{drawSwitches(s.switches);$("notesbox").hidden=!s.notes.length;
   s.notes.forEach(n=>{const d=el("div",null,"note");d.append(el("div",n.text),el("div",`${n.kind}, ${n.at.slice(0,10)}`,"soft small"));$("notes").append(d)})}).catch(fail);
 </script>
