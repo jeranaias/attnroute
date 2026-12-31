@@ -11,6 +11,8 @@ Transcript text is never served: only totals, project names and the notes you sa
 
 import json
 import secrets
+import socket
+import sys
 import threading
 import time
 import webbrowser
@@ -70,6 +72,16 @@ def recent_notes(limit: int = 6) -> list:
         except (OSError, ValueError, AttributeError):
             continue
     return sorted(notes, key=lambda n: n["at"], reverse=True)[:limit]
+
+
+class Server(ThreadingHTTPServer):
+    # Windows lets two programs listen on one port when this is on, and either may get the request.
+    allow_reuse_address = sys.platform != "win32"
+
+    def server_bind(self):
+        if sys.platform == "win32":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 
 def make_server(port: int = 0) -> ThreadingHTTPServer:
@@ -147,7 +159,7 @@ def make_server(port: int = 0) -> ThreadingHTTPServer:
                 return
             self.send(200, {"switches": switches()})
 
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    return Server(("127.0.0.1", port), Handler)
 
 
 def serve(port: int = 0, open_browser: bool = True) -> int:

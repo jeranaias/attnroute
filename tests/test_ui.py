@@ -76,3 +76,16 @@ def test_the_reports_answer_on_an_empty_machine(ask):
     assert json.loads(ask("GET", "/api/spend?days=7", **t)[1])["calls"] == 0
     assert json.loads(ask("GET", "/api/state", **t)[1])["notes"] == []
     assert ask("GET", "/api/other", **t)[0] == 404
+
+
+def test_a_port_in_use_is_refused(ask):
+    from http.server import HTTPServer
+    with pytest.raises(OSError):
+        ui.make_server(ask.server.server_address[1])
+    theirs = HTTPServer(("127.0.0.1", 0), None)          # shares its port on Windows
+    try:
+        with pytest.raises(OSError):
+            ui.make_server(theirs.server_address[1])
+        assert ui.serve(port=theirs.server_address[1], open_browser=False) == 1
+    finally:
+        theirs.server_close()
