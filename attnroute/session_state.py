@@ -1194,6 +1194,11 @@ def hook(payload: dict, repo: Path | str = ".") -> dict | None:
         alert = compact_alert(state, payload.get("transcript_path"),
                               repo=payload.get("cwd") or repo)
         due = nudge_due(state)
+        # Whatever is said here makes the model answer once more, over the whole context. So it
+        # is opt-in: `attnroute lever set nudge_act on`.
+        from attnroute.levers import acting as lever_on
+        if not lever_on("nudge_act"):
+            alert, due = {"due": False}, {"due": False}
         if alert["due"]:
             state["alerted_window"] = int(state.get("window", 0))
             # The denominator for `compaction_compliance`. Without it the early/at-the-wall

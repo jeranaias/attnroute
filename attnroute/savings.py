@@ -47,6 +47,27 @@ WEIGHTS = {"cache_read_input_tokens": 0.1, "cache_creation_input_tokens": 1.25,
            "input_tokens": 1.0, "output_tokens": 5.0}
 
 
+def weigh(usage: dict, model: str) -> float:
+    """One message's usage in input-token units: what it cost, over that model's input price.
+
+    The shares differ per model (a cache read is a twentieth of an input token on Opus 5.6 and a
+    tenth on Opus 5) and an hour's cache costs more to write than five minutes'. A model without
+    a known price gets the usual ratios in WEIGHTS.
+    """
+    from attnroute.spend import WRITE_1H, price
+    n = {k: usage[k] if isinstance(usage.get(k), int) else 0 for k in WEIGHTS}
+    made = usage.get("cache_creation")
+    hour = made.get("ephemeral_1h_input_tokens") if isinstance(made, dict) else 0
+    hour = min(hour, n["cache_creation_input_tokens"]) if isinstance(hour, int) else 0
+    w = dict(WEIGHTS)
+    known = price(model, n["input_tokens"] + n["cache_read_input_tokens"]
+                  + n["cache_creation_input_tokens"])
+    if known:
+        w["cache_read_input_tokens"] = known[2] / known[0]
+        w["output_tokens"] = known[1] / known[0]
+    return sum(n[k] * w[k] for k in w) + hour * (WRITE_1H - w["cache_creation_input_tokens"])
+
+
 def projects_dir() -> Path:
     return Path.home() / ".claude" / "projects"
 
@@ -57,6 +78,7 @@ def _is_compaction(entry: dict) -> bool:
 
 def scan_transcript(path) -> dict:
     """One transcript -> {session_id, turns, units, usage{}, windows, repeats, compactions}."""
+    units = 0.0
     seen_msgs = set()
     usage = defaultdict(int)
     turns = 0
@@ -103,11 +125,11 @@ def scan_transcript(path) -> dict:
             if mid:
                 seen_msgs.add(mid)
             turns += 1
+            units += weigh(u, str(msg.get("model") or ""))
             for k in WEIGHTS:
                 v = u.get(k)
                 if isinstance(v, int):
                     usage[k] += v
-    units = sum(usage[k] * w for k, w in WEIGHTS.items())
     return {"session_id": sid, "path": str(path), "turns": turns, "units": units,
             "usage": dict(usage), "windows": windows, "compactions": compactions,
             "repeats": repeats}

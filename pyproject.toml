@@ -1,12 +1,12 @@
 [project]
 name = "attnroute"
-version = "1.2.2"
-description = "Context routing, session handback, and cost measurement for Claude Code and Antigravity"
+version = "1.3.0"
+description = "See where your Claude Code usage goes, and waste less of it"
 readme = "README.md"
 license = {text = "MIT"}
 authors = [{name = "jeranaias", email = "jeranaias@gmail.com"}]
 requires-python = ">=3.10"
-keywords = ["claude", "llm", "context", "attention", "token-efficiency", "ai-coding"]
+keywords = ["claude", "claude-code", "mcp", "tokens", "cost", "usage", "ai-coding"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
@@ -81,7 +81,7 @@ where = ["."]
 include = ["attnroute*"]
 
 [tool.setuptools.package-data]
-attnroute = ["*.json", "py.typed"]
+attnroute = ["*.json", "*.html", "py.typed"]
 
 [tool.ruff]
 line-length = 100

@@ -41,6 +41,9 @@ from pathlib import Path
 LEVERS = {
     "cap_act": "ATTNROUTE_CAP_ACT",
     "ledger_act": "ATTNROUTE_LEDGER_ACT",
+    # The Stop reminders. Off by default: feedback on Stop makes the model answer once more, and
+    # that answer re-reads the whole context.
+    "nudge_act": "ATTNROUTE_NUDGE_ACT",
 }
 
 #: The same tokens `acting()` has always accepted, kept identical so a file and an environment

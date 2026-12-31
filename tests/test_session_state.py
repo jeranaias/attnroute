@@ -375,9 +375,10 @@ class TestWhetherSessionsActuallyCompactEarly:
         assert "association over a population" in out["why"]
         assert "not a cause" in out["why"]
 
-    def test_the_alerts_sent_counter_is_the_denominator(self, tmp_path, home):
+    def test_the_alerts_sent_counter_is_the_denominator(self, tmp_path, home, monkeypatch):
         """Without it the early/at-the-wall split has no idea how many warnings it is the
         response to -- and a 100% rate over zero alerts would read as a triumph."""
+        monkeypatch.setenv("ATTNROUTE_NUDGE_ACT", "1")
         project = settings(tmp_path / "p", autoCompactWindow=400000)
         path = transcript(tmp_path / "t.jsonl", [usage_line(340_000)])
         ss.hook({"hook_event_name": "Stop", "session_id": "s-compliance",
@@ -397,18 +398,20 @@ class TestWhetherSessionsActuallyCompactEarly:
         assert ss.compact_alert(state, path, project)["due"] is True
 
     # ---- the hook path --------------------------------------------------------------------
-    def test_the_stop_hook_carries_the_alert(self, tmp_path, home):
+    def test_the_stop_hook_carries_the_alert(self, tmp_path, home, monkeypatch):
+        monkeypatch.setenv("ATTNROUTE_NUDGE_ACT", "1")
         project = settings(tmp_path / "p", autoCompactWindow=400000)
         path = transcript(tmp_path / "t.jsonl", [usage_line(340_000)])
         out = ss.hook({"hook_event_name": "Stop", "session_id": "s",
                        "transcript_path": str(path), "cwd": str(project)}, repo=project)
         assert "autoCompactWindow" in out["hookSpecificOutput"]["additionalContext"]
 
-    def test_the_alert_outranks_the_note_nudge_but_does_not_cancel_it(self, tmp_path, home):
+    def test_the_alert_outranks_the_note_nudge_but_does_not_cancel_it(self, tmp_path, home, monkeypatch):
         """⚠⚠ `additionalContext` IS ONE STRING AND ONLY ONE OF THEM CAN SPEAK. Two
         instructions in it compete, and the nudge would win on being easier to act on. A note
         that waits another 25 turns costs a note; a boundary landing mid-task costs the window.
         So the nudge is DEFERRED -- its turn counter keeps running -- and not skipped."""
+        monkeypatch.setenv("ATTNROUTE_NUDGE_ACT", "1")
         project = settings(tmp_path / "p", autoCompactWindow=400000)
         path = tmp_path / "t.jsonl"
         entries = [assistant([tool_use("Edit", {"file_path": f"f{i}.py"})])

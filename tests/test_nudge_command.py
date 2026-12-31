@@ -90,6 +90,7 @@ class TestTheNudgeNamesIt:
         assert "on PATH may be a different one" in text
 
     def test_the_hook_fills_the_command_in(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("ATTNROUTE_NUDGE_ACT", "1")
         monkeypatch.setattr(Path, "home", staticmethod(lambda: tmp_path))
         monkeypatch.delenv(ss.ACT_ENV if hasattr(ss, "ACT_ENV") else "X", raising=False)
         state = ss.empty_state("s")
