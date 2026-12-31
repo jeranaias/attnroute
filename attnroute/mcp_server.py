@@ -56,7 +56,7 @@ def call_tool(name: str, args: dict) -> str:
         from attnroute import ui
         address = ui.background()
         if not address:
-            raise ValueError("the dashboard did not start; `attnroute ui` shows why")
+            raise ValueError(f"the dashboard did not start; see {ui.log_file()}")
         return f"Opened {address} in the browser."
     if name not in {t["name"] for t in TOOLS}:
         raise ValueError(f"unknown tool: {name}")

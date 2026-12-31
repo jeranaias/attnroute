@@ -13,6 +13,7 @@ import json
 import os
 import secrets
 import socket
+import socketserver
 import subprocess
 import sys
 import threading
@@ -84,7 +85,10 @@ class Server(ThreadingHTTPServer):
     def server_bind(self):
         if sys.platform == "win32":
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        super().server_bind()
+        # Not HTTPServer's own version: it looks up this computer's full network name, which can
+        # be slow and is used for nothing here.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def make_server(port: int = 0) -> ThreadingHTTPServer:
@@ -170,6 +174,11 @@ def state_file() -> Path:
     return Path.home() / ".claude" / "attn_state" / "ui.json"
 
 
+def log_file() -> Path:
+    """What a background dashboard printed, for when it did not start."""
+    return state_file().with_name("ui.log")
+
+
 def running() -> str | None:
     """The address of a dashboard of this version that `background` started, if it answers."""
     import urllib.request
@@ -197,18 +206,20 @@ def background(open_browser: bool = True, wait: float = 15) -> str | None:
     if address is None:
         state_file().unlink(missing_ok=True)
         command = [sys.executable, "-m", "attnroute.cli", "ui", "--no-open", "--idle", "15"]
-        quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
-                 "stderr": subprocess.DEVNULL, "cwd": str(Path.home())}
-        if sys.platform == "win32":
-            # Out of the caller's job where that is allowed, or it would end with the caller.
-            flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
-            try:
-                subprocess.Popen(command, creationflags=flags
-                                 | subprocess.CREATE_BREAKAWAY_FROM_JOB, **quiet)
-            except OSError:
-                subprocess.Popen(command, creationflags=flags, **quiet)
-        else:
-            subprocess.Popen(command, start_new_session=True, **quiet)
+        log_file().parent.mkdir(parents=True, exist_ok=True)
+        with open(log_file(), "w", encoding="utf-8") as log:
+            quiet = {"stdin": subprocess.DEVNULL, "stdout": log, "stderr": log,
+                     "cwd": str(Path.home())}
+            if sys.platform == "win32":
+                # Out of the caller's job where that is allowed, or it would end with the caller.
+                flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+                try:
+                    subprocess.Popen(command, creationflags=flags
+                                     | subprocess.CREATE_BREAKAWAY_FROM_JOB, **quiet)
+                except OSError:
+                    subprocess.Popen(command, creationflags=flags, **quiet)
+            else:
+                subprocess.Popen(command, start_new_session=True, **quiet)
         end = time.monotonic() + wait
         while address is None and time.monotonic() < end:
             time.sleep(0.2)

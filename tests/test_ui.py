@@ -107,7 +107,9 @@ def test_the_background_dashboard_is_reused_and_stops_by_itself(tmp_path, monkey
     monkeypatch.setattr(ui.webbrowser, "open", opened.append)
     try:
         address = ui.background()
-        assert address and ui.background() == address
+        assert address, (started[0].poll(), ui.log_file().read_text(encoding="utf-8"),
+                         [p.name for p in ui.state_file().parent.iterdir()])
+        assert ui.background() == address
         assert opened == [address, address] and len(started) == 1
         assert started[0].wait(timeout=20) == 0
         time.sleep(0.1)
@@ -116,3 +118,10 @@ def test_the_background_dashboard_is_reused_and_stops_by_itself(tmp_path, monkey
         for p in started:
             if p.poll() is None:
                 p.kill()
+
+
+def test_starting_never_looks_up_the_network_name(monkeypatch):
+    def slow(*a):
+        raise AssertionError("can be slow")
+    monkeypatch.setattr("socket.getfqdn", slow)
+    ui.make_server().server_close()

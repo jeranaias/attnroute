@@ -58,7 +58,8 @@ def cmd_ui(args):
     from attnroute import ui
     if args.background:
         address = ui.background(open_browser=not args.no_open)
-        print(f"attnroute dashboard: {address}" if address else "The dashboard did not start.")
+        print(f"attnroute dashboard: {address}" if address
+              else f"The dashboard did not start. The reason may be in {ui.log_file()}")
         return 0 if address else 1
     return ui.serve(port=args.port, open_browser=not args.no_open, idle=args.idle)
 
