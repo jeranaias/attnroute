@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Ask for the dashboard.** `attnroute init` adds a small skill, so "show me my usage" in Claude Code opens the dashboard and explains it. MCP apps get an `open_dashboard` tool.
+- **A clearer dashboard**: the biggest leak first, a comparison with the period before, and "Copy for Claude" on each settings change.
 - `attnroute ui --background` returns at once. The server stops by itself about 15 minutes after the page is closed.
 
 ## [1.3.0] - 2026-12-30

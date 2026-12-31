@@ -176,10 +176,12 @@ def _lost_cache(prev: dict, call: dict) -> float:
 def analyse(days: float = 7, now: float | None = None, root: Path | None = None) -> dict:
     now = now or time.time()
     since = now - days * 86400
+    # The period before, to compare with. Not past 30 days: it would double a long scan.
+    before_since = since - days * 86400 if days <= 30 else since
     files = []
     for p in (root or projects_dir()).rglob("*.jsonl"):
         try:
-            if p.stat().st_mtime >= since:
+            if p.stat().st_mtime >= before_since:
                 files.append((p.stat().st_mtime, p))
         except OSError:
             continue
@@ -188,6 +190,7 @@ def analyse(days: float = 7, now: float | None = None, root: Path | None = None)
     total = agent_usd = agent_dear = agent_cheap = large = saved = 0.0
     lost = {"main": [0, 0.0], "agent": [0, 0.0]}
     capped_n = capped_tokens = n_calls = n_agent = 0
+    previous, earliest = 0.0, now
     parts = defaultdict(float)
     by_day = defaultdict(lambda: {"main": 0.0, "agents": 0.0})
     by_model, by_project = defaultdict(float), defaultdict(float)
@@ -197,6 +200,10 @@ def analyse(days: float = 7, now: float | None = None, root: Path | None = None)
         prev = None
         for c in scan(path, seen):
             before, prev = prev, c
+            if c["at"]:
+                earliest = min(earliest, c["at"])
+                if before_since <= c["at"] < since:
+                    previous += cost(c) or 0.0
             if not c["at"] or c["at"] < since or c["at"] > now + 60:
                 continue
             usd = cost(c)
@@ -268,6 +275,10 @@ def analyse(days: float = 7, now: float | None = None, root: Path | None = None)
         return [{"name": k, "usd": v} for k, v in sorted(d.items(), key=lambda x: -x[1])[:n]]
 
     return {"days": days, "generated": now, "prices_as_of": PRICES_AS_OF, "files": len(files),
+            # None unless the transcripts reach back over that whole period: Claude Code deletes
+            # old ones, and half a period would read as a rise.
+            "previous": previous if previous and earliest <= before_since + 0.1 * (
+                since - before_since) else None,
             "total": total, "calls": n_calls, "agent_calls": n_agent, "agent_usd": agent_usd,
             "parts": dict(parts), "by_day": [{"day": d, **v} for d, v in sorted(by_day.items())],
             "by_model": top(by_model), "by_project": top(by_project),
