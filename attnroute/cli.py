@@ -55,8 +55,12 @@ def cmd_spend(args):
 
 def cmd_ui(args):
     """The local dashboard."""
-    from attnroute.ui import serve
-    return serve(port=args.port, open_browser=not args.no_open)
+    from attnroute import ui
+    if args.background:
+        address = ui.background(open_browser=not args.no_open)
+        print(f"attnroute dashboard: {address}" if address else "The dashboard did not start.")
+        return 0 if address else 1
+    return ui.serve(port=args.port, open_browser=not args.no_open, idle=args.idle)
 
 
 def cmd_mcp(args):
@@ -1004,6 +1008,10 @@ For more information, visit: https://github.com/jeranaias/attnroute
 
     ui_parser = subparsers.add_parser("ui", help="Open the local dashboard in your browser")
     ui_parser.add_argument("--port", type=int, default=0, help="Port (default: any free one)")
+    ui_parser.add_argument("--background", action="store_true",
+                           help="Return at once; the server stops by itself after the page is closed")
+    ui_parser.add_argument("--idle", type=float, default=0, metavar="MINUTES",
+                           help="Stop after this long without a request (default: never)")
     ui_parser.add_argument("--no-open", action="store_true", help="Print the address only")
 
     subparsers.add_parser("mcp", help="Run as an MCP server (notes and spend) for other assistants")

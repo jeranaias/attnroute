@@ -168,3 +168,21 @@ def test_the_interpreter_is_quoted_only_when_it_must_be(monkeypatch):
     assert installer.hook_python() == "C:/tools/venv/python.exe"
     monkeypatch.setattr(sys, "executable", "C:/My Tools/python.exe")
     assert installer.hook_python() == '"C:/My Tools/python.exe"'
+
+
+def test_the_skill_comes_and_goes_with_the_hooks(home):
+    installer.main(target="claude")
+    path = home / ".claude" / "skills" / "attnroute" / "SKILL.md"
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith("---\nname: attnroute\n") and installer.hook_python() in text
+    installer.uninstall()
+    assert not path.parent.exists()
+
+
+def test_somebody_elses_skill_of_that_name_is_left_alone(home):
+    path = home / ".claude" / "skills" / "attnroute" / "SKILL.md"
+    path.parent.mkdir(parents=True)
+    path.write_text("mine", encoding="utf-8")
+    installer.main(target="claude")
+    installer.uninstall()
+    assert path.read_text(encoding="utf-8") == "mine"

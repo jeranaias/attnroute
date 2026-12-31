@@ -1,6 +1,6 @@
 [project]
 name = "attnroute"
-version = "1.3.0"
+version = "1.4.0"
 description = "See where your Claude Code usage goes, and waste less of it"
 readme = "README.md"
 license = {text = "MIT"}

@@ -89,3 +89,30 @@ def test_a_port_in_use_is_refused(ask):
         assert ui.serve(port=theirs.server_address[1], open_browser=False) == 1
     finally:
         theirs.server_close()
+
+
+def test_the_background_dashboard_is_reused_and_stops_by_itself(tmp_path, monkeypatch):
+    import time
+    monkeypatch.setattr(Path, "home", staticmethod(lambda: tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    real = ui.subprocess.Popen
+    started = []
+
+    def quick(command, **kw):
+        started.append(real([*command[:-1], "0.05"], **kw))       # 3 seconds instead of 15 minutes
+        return started[-1]
+    monkeypatch.setattr(ui.subprocess, "Popen", quick)
+    opened = []
+    monkeypatch.setattr(ui.webbrowser, "open", opened.append)
+    try:
+        address = ui.background()
+        assert address and ui.background() == address
+        assert opened == [address, address] and len(started) == 1
+        assert started[0].wait(timeout=20) == 0
+        time.sleep(0.1)
+        assert ui.running() is None
+    finally:
+        for p in started:
+            if p.poll() is None:
+                p.kill()

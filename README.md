@@ -25,14 +25,17 @@ To start saving, add the hooks:
 attnroute init
 ```
 
-`attnroute uninstall` takes them out again.
+From then on you don't have to run anything. Ask Claude **"show me my usage"**: it opens the
+dashboard, tells you the largest item, and offers to change the setting for you.
+
+`attnroute uninstall` takes it all out again.
 
 ## What it does
 
 **Shows where the money goes.** By day, model and project, with your own sessions apart from
 subagents. It names specific waste with a dollar amount and the setting that fixes it: subagents
 on an expensive model, sessions left idle until their cache expired, contexts that grew too
-large. It never changes those settings for you.
+large. Nothing is changed unless you say so.
 
 **Shortens long command output.** A 40,000-character test log is sent again with every later
 message. attnroute keeps the start and the end, keeps the full text for up to a day, and
@@ -88,7 +91,8 @@ Codex: `codex mcp add attnroute -- attnroute mcp`. If the app can't find the com
 path that `attnroute status` prints.
 
 A note saved from Cursor is there in Codex, and in the next Claude Code session in that project.
-Notes Claude Code saves during a session stay with that session. An MCP server can't
+You can ask any of these apps to open the dashboard too. Notes Claude Code saves during a session
+stay with that session. An MCP server can't
 shorten the output of another tool, which is why that column says no.
 
 ## Commands

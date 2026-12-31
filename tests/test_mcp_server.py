@@ -85,3 +85,11 @@ def test_the_real_process_speaks_clean_json_lines(tmp_path):
     assert [o["id"] for o in out] == [1, 2, 3, 4, None, None], p.stderr
     assert "naïve ✓" in out[2]["result"]["content"][0]["text"]
     assert out[3]["result"]["isError"] is False
+
+
+def test_the_dashboard_can_be_opened(home, monkeypatch):
+    from attnroute import ui
+    monkeypatch.setattr(ui, "background", lambda: "http://127.0.0.1:5/")
+    assert use("open_dashboard") == (False, "Opened http://127.0.0.1:5/ in the browser.")
+    monkeypatch.setattr(ui, "background", lambda: None)
+    assert use("open_dashboard")[0] is True
