@@ -514,6 +514,7 @@ def cmd_note(args):
         amend_note,
         check_promotion,
         load,
+        project_key,
         remove_note,
         save,
         session_from_env,
@@ -522,10 +523,10 @@ def cmd_note(args):
     session = args.session
     if not session:
         found = session_from_env()
-        if not found["session"]:
-            print(f"[attnroute] {found['why']}", file=sys.stderr)
-            return 1
         session = found["session"]
+    folder = None
+    if not session:                    # an ordinary terminal: the note belongs to this folder
+        session, folder = project_key(args.repo or ".")
     state = load(session)
     if args.kind not in KINDS:
         print(f"[attnroute] kind must be one of: {', '.join(KINDS)}", file=sys.stderr)
@@ -574,6 +575,10 @@ def cmd_note(args):
     note = add_note(state, text, kind=args.kind, promoted_to=args.promoted_to,
                     source=args.source)
     save(session, state)
+    if folder is not None and not args.promoted_to:
+        print(f"[attnroute] saved {note['kind']} {note['id']} for {folder}. New sessions there "
+              "will see it.", file=sys.stderr)
+        return 0
 
     promotion = check_promotion(note, args.repo or ".")
     print(f"[attnroute] recorded {note['kind']} {note['id']}: {promotion['state']} "

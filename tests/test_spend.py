@@ -71,6 +71,11 @@ def test_the_most_specific_name_wins(model):
     assert spend.price(model)[0] * 1e6 == pytest.approx(want)
 
 
+@pytest.mark.parametrize("model", ["claude-opus-5-7", "claude-opus-4-1", "claude-sonnet-6", ""])
+def test_a_model_not_in_the_table_never_gets_a_relatives_price(model):
+    assert spend.price(model) is None
+
+
 def test_haiku_costs_more_above_100k(run):
     assert spend.price("claude-haiku-5-5", 100_001)[0] == pytest.approx(
         5 * spend.price("claude-haiku-5-5", 100_000)[0])

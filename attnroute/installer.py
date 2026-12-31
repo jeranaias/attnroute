@@ -10,6 +10,7 @@ Usage: attnroute init
 
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -122,7 +123,7 @@ def detect_runtimes() -> dict:
     return {"claude": has_claude, "agy": has_agy}
 
 
-def build_agy_hooks(python_cmd: str) -> dict:
+def build_agy_hooks(python_cmd: str, router: bool = True) -> dict:
     """Build the Antigravity (`hooks.json`) entry for attnroute.
 
     Follows Antigravity's `hooks.json` contract:
@@ -131,7 +132,7 @@ def build_agy_hooks(python_cmd: str) -> dict:
     """
     cmd = f"{python_cmd} -m attnroute.agy_hook"
     handler = {"type": "command", "command": cmd, "timeout": 10}
-    return {
+    entry = {
         "enabled": True,
         "SessionStart": [dict(handler)],
         "PreInvocation": [dict(handler)],
@@ -152,6 +153,9 @@ def build_agy_hooks(python_cmd: str) -> dict:
         ],
         "Stop": [dict(handler)],
     }
+    if not router:
+        del entry["PreInvocation"]          # the only event that runs the router
+    return entry
 
 
 def merge_agy_hooks(existing: dict, attnroute_entry: dict) -> dict:
@@ -161,27 +165,14 @@ def merge_agy_hooks(existing: dict, attnroute_entry: dict) -> dict:
     return merged
 
 
-def install_agy_hooks(python_cmd: str, hooks_file: Path | None = None) -> Path:
+def install_agy_hooks(python_cmd: str, hooks_file: Path | None = None,
+                      router: bool = True) -> Path:
     """Install or update attnroute hooks in Antigravity's hooks.json."""
     target = hooks_file if hooks_file is not None else AGY_HOOKS_FILE
-    existing = {}
-    if target.exists():
-        try:
-            parsed = json.loads(target.read_text(encoding="utf-8"))
-            if isinstance(parsed, dict):
-                existing = parsed
-                backup = target.with_suffix(".json.bak")
-                backup.write_text(json.dumps(existing, indent=2), encoding="utf-8")
-                print(f"  AGY backup: {backup}")
-        except Exception:
-            pass
-    merged = merge_agy_hooks(existing, build_agy_hooks(python_cmd))
-    target.parent.mkdir(parents=True, exist_ok=True)
-    from attnroute.compat import safe_atomic_write
-    payload = json.dumps(merged, indent=2) + "\n"
-    if not safe_atomic_write(target, payload):
-        target.write_text(payload, encoding="utf-8")
+    existing = read_settings(target)
+    write_settings(target, merge_agy_hooks(existing, build_agy_hooks(python_cmd, router)))
     return target
+
 
 # Pool scripts that live alongside attnroute but aren't part of the package
 POOL_SCRIPTS = ["pool-auto-update.py", "pool-loader.py", "pool-extractor.py"]
@@ -275,14 +266,36 @@ def merge_hooks(existing_hooks: dict, new_hooks: dict) -> dict:
     return merged
 
 
+def _short_path(path: str) -> str:
+    """The Windows 8.3 form of a path, which has no spaces, or the path itself."""
+    try:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(1024)
+        n = ctypes.windll.kernel32.GetShortPathNameW(path, buf, 1024)
+        return buf.value if 0 < n < 1024 else path
+    except (AttributeError, OSError):
+        return path
+
+
 def hook_python(fallback: str = "python3") -> str:
-    """The interpreter attnroute is installed in, quoted for a hook command.
+    """The interpreter attnroute is installed in, written so that every shell can start it.
 
     A bare `py -3` or `python3` is whatever that name means on this machine, which is not where
-    attnroute lives when it was installed with pipx or in a virtual environment. Those hooks
-    failed on every event.
+    attnroute lives when it was installed with pipx or in a virtual environment.
+
+    Quoted only when it has to be: Claude Code on Windows runs hooks in PowerShell when there is
+    no Git Bash, and PowerShell reads a line that starts with a quote as a string, not a command.
     """
-    return f'"{Path(sys.executable).as_posix()}"' if sys.executable else fallback
+    exe = sys.executable
+    if not exe:
+        return fallback
+    plain = re.compile(r"[\w:/.+~-]+")
+    if sys.platform == "win32":
+        path = Path(exe).as_posix()
+        if not plain.fullmatch(path):
+            path = Path(_short_path(exe)).as_posix()
+        return path if plain.fullmatch(path) else f'"{path}"'
+    return shlex.quote(exe)
 
 
 _OWN_HOOK = re.compile(r"-m\s+attnroute\.(\w+)")
@@ -340,19 +353,29 @@ def read_settings(path: Path) -> dict:
 
 
 def write_settings(path: Path, data: dict) -> None:
+    """Replace the file, keeping a copy of the old one beside it. The new text is made and
+    checked before anything on disk changes."""
     from attnroute.compat import safe_atomic_write
+    payload = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    try:
+        payload.encode("utf-8")
+    except UnicodeEncodeError:                    # half of a surrogate pair, legal as an escape
+        payload = json.dumps(data, indent=2) + "\n"
+    path = path.resolve()                         # a dotfiles symlink stays a symlink
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         shutil.copyfile(path, path.with_suffix(".json.bak"))
-    payload = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
     if not safe_atomic_write(path, payload):
-        path.write_text(payload, encoding="utf-8")
+        raise SettingsUnreadable(f"{path} could not be written. The previous version is in "
+                                 f"{path.with_suffix('.json.bak')}.")
 
 
 def uninstall() -> int:
     """Take attnroute's hooks out of Claude Code and Antigravity. Nothing else is touched."""
-    done = 0
+    # Everything is read before anything is written, so a broken file stops all of it.
     settings = read_settings(SETTINGS_FILE)
+    agy = {p: read_settings(p) for p in (AGY_HOOKS_FILE, Path.cwd() / ".agents" / "hooks.json")}
+    done = 0
     if settings.get("hooks"):
         left = strip_own_hooks(settings["hooks"])
         if left != settings["hooks"]:
@@ -362,14 +385,15 @@ def uninstall() -> int:
             write_settings(SETTINGS_FILE, settings)
             print(f"  Removed from {SETTINGS_FILE}")
             done += 1
-    agy = read_settings(AGY_HOOKS_FILE)
-    if "attnroute" in agy:
-        del agy["attnroute"]
-        write_settings(AGY_HOOKS_FILE, agy)
-        print(f"  Removed from {AGY_HOOKS_FILE}")
-        done += 1
+    for path, entries in agy.items():
+        if "attnroute" in entries:
+            del entries["attnroute"]
+            write_settings(path, entries)
+            print(f"  Removed from {path}")
+            done += 1
     print("  Hooks removed. Your notes and logs were kept in ~/.claude/attn_state and "
-          "~/.claude/telemetry." if done else "  No attnroute hooks were installed.")
+          "~/.claude/telemetry." if done else "  No attnroute hooks were installed. For hooks "
+          "installed with --project-local, run this in that project's folder.")
     return 0
 
 
@@ -519,9 +543,16 @@ def main(target: str = "auto", project_local: bool = False, router: bool | None 
     install_agy = target in ("agy", "all") or (target == "auto" and runtimes["agy"])
     python_cmd = hook_python(detect_python_command() if not sys.executable else "python3")
 
+    agy_target = (Path.cwd() / ".agents" / "hooks.json") if project_local else AGY_HOOKS_FILE
+    # Both files are read before either is written, so a broken one stops all of it.
+    settings = read_settings(SETTINGS_FILE) if install_claude else {}
+    agy_now = read_settings(agy_target) if install_agy else {}
+    agy_entry = agy_now.get("attnroute")
+    agy_router = router if router is not None else (isinstance(agy_entry, dict)
+                                                    and "PreInvocation" in agy_entry)
+
     print(f"\nattnroute {VERSION}\n")
     if install_claude:
-        settings = read_settings(SETTINGS_FILE)
         existing = settings.get("hooks", {})
         installed = {own_module(h) for groups in existing.values() if isinstance(groups, list)
                      for g in groups if isinstance(g, dict) for h in g.get("hooks") or []}
@@ -541,9 +572,7 @@ def main(target: str = "auto", project_local: bool = False, router: bool | None 
             print("    + context router   suggests files on every prompt")
 
     if install_agy:
-        agy_target = (Path.cwd() / ".agents" / "hooks.json") if project_local else AGY_HOOKS_FILE
-        read_settings(agy_target)                 # refuse to replace a file that does not parse
-        print(f"  Antigravity   {install_agy_hooks(python_cmd, hooks_file=agy_target)}")
+        print(f"  Antigravity   {install_agy_hooks(python_cmd, agy_target, agy_router)}")
 
     # A lever somebody set, on or off, is a decision. Only an absent one is ours to fill in.
     if levers.resolve("cap_act")["source"] == "default":

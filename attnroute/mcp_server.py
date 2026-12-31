@@ -5,24 +5,22 @@ when it is called: it can keep decisions and report spend, and it cannot shorten
 output. So this offers the first two and does not pretend to the third.
 
 Notes belong to a folder, so a decision saved from one assistant is there for the next one that
-opens the same project. Stdio only: no port is opened.
+opens the same project, and Claude Code gets them when a session starts there. Stdio only: no port is opened.
 """
 
-import hashlib
 import json
 import sys
 from pathlib import Path
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 
-_PROJECT = {"type": "string", "description": "Absolute path of the project folder. Defaults to "
-                                             "the folder the server was started in."}
+_PROJECT = {"type": "string", "description": "Absolute path of the project's top folder."}
 TOOLS = [
     {"name": "save_note",
      "description": "Save a decision, blocker or next step for this project so that it survives "
                     "a full context window and is there in other assistants. One fact per note. "
                     "Do not save secrets.",
-     "inputSchema": {"type": "object", "required": ["text"], "properties": {
+     "inputSchema": {"type": "object", "required": ["text", "project"], "properties": {
          "text": {"type": "string", "description": "The note, in one or two sentences."},
          "kind": {"type": "string",
                   "enum": ["ruling", "decision", "blocker", "measurement", "next", "note"]},
@@ -30,11 +28,11 @@ TOOLS = [
     {"name": "get_notes",
      "description": "Read the notes saved for this project. Call it at the start of a session and "
                     "after the context was compacted.",
-     "inputSchema": {"type": "object", "properties": {"project": _PROJECT}},
+     "inputSchema": {"type": "object", "required": ["project"], "properties": {"project": _PROJECT}},
      "annotations": {"readOnlyHint": True}},
     {"name": "delete_note",
      "description": "Delete a note that is wrong or finished, by the id that get_notes shows.",
-     "inputSchema": {"type": "object", "required": ["id"], "properties": {
+     "inputSchema": {"type": "object", "required": ["id", "project"], "properties": {
          "id": {"type": "string"}, "project": _PROJECT}}},
     {"name": "spend_report",
      "description": "Where this machine's Claude Code usage went, and what would lower it. Reads "
@@ -45,14 +43,6 @@ TOOLS = [
 ]
 
 
-def project_key(project: str | None) -> tuple:
-    """-> (state key, resolved path). Hashed, because the key becomes a file name."""
-    from attnroute.compat import normalize_path_key
-    path = Path(project or ".").expanduser().resolve()
-    digest = hashlib.sha256(normalize_path_key(path).encode("utf-8", "surrogatepass")).hexdigest()
-    return f"project-{digest[:16]}", path
-
-
 def call_tool(name: str, args: dict) -> str:
     from attnroute import session_state as ss
     if name == "spend_report":
@@ -60,7 +50,10 @@ def call_tool(name: str, args: dict) -> str:
         return spend.render(spend.analyse(days=min(90.0, max(1.0, float(args.get("days") or 7)))))
     if name not in {t["name"] for t in TOOLS}:
         raise ValueError(f"unknown tool: {name}")
-    key, path = project_key(args.get("project"))
+    # Never guessed: apps start servers in their own folder or in the home folder.
+    if not isinstance(args.get("project"), str) or not Path(args["project"]).expanduser().is_absolute():
+        raise ValueError("project is required: the absolute path of the project's top folder")
+    key, path = ss.project_key(args["project"])
     state = ss.load(key)
     if name == "save_note":
         text = args.get("text")
@@ -126,7 +119,7 @@ def main() -> int:
             continue
         try:
             reply = respond(json.loads(raw.decode("utf-8")))
-        except ValueError:
+        except (ValueError, RecursionError):
             reply = {"jsonrpc": "2.0", "id": None,
                      "error": {"code": -32700, "message": "Parse error"}}
         if reply is not None:

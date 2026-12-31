@@ -130,10 +130,10 @@ async function load(days){const mine=++asked;
     (Object.keys(r.unpriced).length?` Not counted, no known price: ${Object.keys(r.unpriced).join(", ")}.`:"");
   const box=$("findings");box.replaceChildren();
   r.findings.forEach(f=>{const d=el("div",null,"finding"),l=el("div"),x=el("div");
-    l.append(el("div",usd(f.usd),"usd"),el("div",f.kind=="measured"?"spent on this":"possible, at most","soft small"));
+    l.append(el("div",usd(f.usd),"usd"),el("div",f.kind=="measured"?"spent on this":"possible saving","soft small"));
     x.append(el("h3",f.title),el("p",f.detail,"soft"),f.fix.startsWith("~")?el("code",f.fix):el("p",f.fix,"do"));d.append(l,x);box.append(d)});
   if(!r.findings.length)box.append(el("p","Nothing worth changing was found.","soft"));
-  chart(fillDays(r.by_day,Math.max(days,1),r.generated));
+  chart(fillDays(r.by_day,days+1,r.generated));
   table($("models"),["Model","Cost"],r.by_model.map(m=>[m.name.replace("claude-",""),usd(m.usd)]));
   table($("projects"),["Project","Cost"],r.by_project.map(m=>[m.name,usd(m.usd)]))}
 function drawSwitches(list){const box=$("switches"),active=document.activeElement&&document.activeElement.id;box.replaceChildren();

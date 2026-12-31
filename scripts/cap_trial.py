@@ -14,10 +14,12 @@ import json
 import os
 import random
 import re
+import sys
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))    # works from a clone
 CAPPED = re.compile(r"output capped: \d+ of \d+ chars shown \(head")
 
 

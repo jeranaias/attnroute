@@ -1003,8 +1003,10 @@ class TestTheHookWiring:
         state = ss.empty_state("s")
         ss.add_note(state, "a ruling", kind="ruling")
         ss.save("s", state)
-        assert ss.hook({"hook_event_name": "SessionStart", "source": "startup",
-                        "session_id": "s"}, repo=repo) is None
+        out = ss.hook({"hook_event_name": "SessionStart", "source": "startup",
+                       "session_id": "s"}, repo=repo)
+        text = out["hookSpecificOutput"]["additionalContext"]
+        assert "a ruling" not in text and "note add" in text
 
     def test_PreCompact_closes_the_window(self, repo, tmp_path):
         path = transcript(tmp_path / "t.jsonl",

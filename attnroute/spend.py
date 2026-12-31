@@ -24,16 +24,21 @@ PRICES_AS_OF = "2026-12-10"
 PRICES = {
     "claude-fable-5-2": (8.0, 40.0, 0.20),
     "claude-mythos-5-2": (8.0, 40.0, 0.20),
+    "claude-fable-5-1": (10.0, 50.0, 1.0),
+    "claude-mythos-5-1": (10.0, 50.0, 1.0),
     "claude-fable-5": (10.0, 50.0, 1.0),
-    "claude-mythos-5": (10.0, 50.0, 1.0),
     "claude-opus-5-6": (4.0, 20.0, 0.20),
     "claude-opus-5-5": (4.0, 20.0, 0.20),
     "claude-opus-5": (5.0, 25.0, 0.50),
-    "claude-opus-4": (5.0, 25.0, 0.50),
+    "claude-opus-4-8": (5.0, 25.0, 0.50),
+    "claude-opus-4-7": (5.0, 25.0, 0.50),
+    "claude-opus-4-6": (5.0, 25.0, 0.50),
+    "claude-opus-4-5": (5.0, 25.0, 0.50),
     "claude-sonnet-5-6": (2.0, 10.0, 0.10),
     "claude-sonnet-5-5": (2.0, 10.0, 0.10),
     "claude-sonnet-5": (2.0, 10.0, 0.20),
-    "claude-sonnet-4": (3.0, 15.0, 0.30),
+    "claude-sonnet-4-6": (3.0, 15.0, 0.30),
+    "claude-sonnet-4-5": (3.0, 15.0, 0.30),
     "claude-haiku-5-5": (0.10, 0.50, 0.01),
     "claude-haiku-4-5": (1.0, 5.0, 0.10),
 }
@@ -50,13 +55,15 @@ _CAPPED = re.compile(r"\[attnroute\] output capped: (\d+) of (\d+) chars shown \
 
 def price(model: str, context: int = 0):
     """-> (input, output, cache_read) per token, or None for a model not in the table."""
-    for name in sorted(PRICES, key=len, reverse=True):
-        if (model or "").startswith(name):
-            i, o, r = PRICES[name]
-            if name == "claude-haiku-5-5" and context > 100_000:
-                i, o, r = i * 5, o * 5, r * 5
-            return i / 1e6, o / 1e6, r / 1e6
-    return None
+    # The exact model, give or take a release date: a model this table does not know must come
+    # out as unpriced and not as its nearest relative.
+    name = re.sub(r"(-\d{8})?(\[1m\])?$", "", model or "")
+    if name not in PRICES:
+        return None
+    i, o, r = PRICES[name]
+    if name == "claude-haiku-5-5" and context > 100_000:
+        i, o, r = i * 5, o * 5, r * 5
+    return i / 1e6, o / 1e6, r / 1e6
 
 
 def cost(call: dict, model: str | None = None) -> float | None:
@@ -252,8 +259,8 @@ def analyse(days: float = 7, now: float | None = None, root: Path | None = None)
         f"Happened {lost['agent'][0]:,}x: a subagent was woken after its cache had expired.",
         "Start a fresh subagent with a short brief instead of waking an old one.")
     add("large-context", large, "what-if", f"Context above {LARGE_CONTEXT // 1000}k tokens",
-        "What it cost to re-read the part of the context above that size on every call. This is "
-        "an upper bound: compacting earlier has a cost of its own.",
+        "What it cost to re-read the part of the context above that size on every call. "
+        "Compacting earlier avoids this, but has a cost of its own.",
         '~/.claude/settings.json: "autoCompactWindow": 200000')
     findings.sort(key=lambda f: f["usd"], reverse=True)
 

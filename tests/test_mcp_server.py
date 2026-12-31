@@ -45,6 +45,20 @@ def test_a_bad_call_is_an_error_the_model_can_read(home, name, args):
     assert bad is True and text
 
 
+def test_the_project_is_never_guessed(home):
+    for args in ({}, {"project": "relative/path"}):
+        assert use("save_note", text="x", **args)[0] is True
+
+
+def test_claude_code_starts_with_the_projects_notes(home):
+    from attnroute import session_state as ss
+    use("save_note", text="Ship on Friday", project=str(home))
+    for source in ("startup", "compact"):
+        out = ss.hook({"hook_event_name": "SessionStart", "source": source, "session_id": "s"},
+                      repo=home)
+        assert "Ship on Friday" in out["hookSpecificOutput"]["additionalContext"]
+
+
 def test_the_protocol():
     init = mcp.respond({"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
     assert init["result"]["protocolVersion"] == "2025-06-18"
@@ -64,10 +78,10 @@ def test_the_real_process_speaks_clean_json_lines(tmp_path):
              {"id": 3, "method": "tools/call", "params": {"name": "get_notes", "arguments": {
                  "project": str(tmp_path)}}},
              {"id": 4, "method": "tools/call", "params": {"name": "spend_report"}}]
-    raw = b"\n".join(json.dumps(x, ensure_ascii=False).encode() for x in lines) + b"\nnot json\n"
+    raw = b"\n".join(json.dumps(x, ensure_ascii=False).encode() for x in lines) + b"\nnot json\n" + b"[" * 200_000 + b"\n"
     p = subprocess.run([sys.executable, "-m", "attnroute.cli", "mcp"], input=raw, env=env,
                        capture_output=True, timeout=60)
     out = [json.loads(x) for x in p.stdout.splitlines()]
-    assert [o["id"] for o in out] == [1, 2, 3, 4, None], p.stderr
+    assert [o["id"] for o in out] == [1, 2, 3, 4, None, None], p.stderr
     assert "naïve ✓" in out[2]["result"]["content"][0]["text"]
     assert out[3]["result"]["isError"] is False

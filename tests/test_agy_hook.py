@@ -128,6 +128,9 @@ class TestAgyOutputCap:
         }
         res = agy_hook.handle(payload)
         assert res["decision"] == "ask"
+        if sys.platform == "win32":
+            assert "overwrite" not in res      # the PowerShell wrapper changed what commands did
+            return
         assert "overwrite" in res
         assert res["overwrite"]["CommandLine"] != "pytest tests/"
 

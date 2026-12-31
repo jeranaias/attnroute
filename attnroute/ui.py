@@ -22,12 +22,10 @@ CACHE_SECONDS = 60
 DAYS = (1, 7, 30, 90)
 SWITCHES = {
     "cap_act": ("Shorten long command output",
-                "Results over 6,000 characters keep the start and the end. The full text is saved "
-                "for a day and Claude is told where."),
+                "Results over 6,000 characters keep the start and the end. The full text is kept "
+                "for up to a day and Claude is told where."),
     "nudge_act": ("Remind Claude to write decisions down",
                   "Each reminder costs one extra model call over the whole context."),
-    "ledger_act": ("Flag files that were already read",
-                   "Rarely matters: in our own use it would have saved 0.06% of read tokens."),
 }
 
 _cache: dict = {}
