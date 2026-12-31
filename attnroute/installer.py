@@ -2,19 +2,15 @@
 """
 attnroute.installer — Cross-platform Setup for Claude Code Hooks
 
-Detects OS and Python command, generates settings.json with correct hook
-commands, scans for projects, verifies dependencies, and offers
-keywords.json template generation.
-
-v0.5.0 features:
-- Dependency verification (bm25s, model2vec, tree-sitter)
-- Auto-build search index after setup
-- Model download guidance for first-time users
+Writes the hook commands into Claude Code's settings.json and Antigravity's hooks.json, and takes
+them out again. Everything in those files that is not attnroute's is left as it was.
 
 Usage: attnroute init
 """
 
 import json
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -25,7 +21,7 @@ try:
     from attnroute.telemetry_lib import windows_utf8_io
     windows_utf8_io()
 except ImportError:
-    VERSION = "1.2.2"
+    VERSION = "1.3.0"
     # Fallback UTF-8 setup for Windows
     if sys.platform == "win32":
         for stream in (sys.stdout, sys.stderr):
@@ -127,7 +123,7 @@ def detect_runtimes() -> dict:
     return {"claude": has_claude, "agy": has_agy}
 
 
-def build_agy_hooks(python_cmd: str) -> dict:
+def build_agy_hooks(python_cmd: str, router: bool = True) -> dict:
     """Build the Antigravity (`hooks.json`) entry for attnroute.
 
     Follows Antigravity's `hooks.json` contract:
@@ -136,7 +132,7 @@ def build_agy_hooks(python_cmd: str) -> dict:
     """
     cmd = f"{python_cmd} -m attnroute.agy_hook"
     handler = {"type": "command", "command": cmd, "timeout": 10}
-    return {
+    entry = {
         "enabled": True,
         "SessionStart": [dict(handler)],
         "PreInvocation": [dict(handler)],
@@ -157,6 +153,9 @@ def build_agy_hooks(python_cmd: str) -> dict:
         ],
         "Stop": [dict(handler)],
     }
+    if not router:
+        del entry["PreInvocation"]          # the only event that runs the router
+    return entry
 
 
 def merge_agy_hooks(existing: dict, attnroute_entry: dict) -> dict:
@@ -166,27 +165,14 @@ def merge_agy_hooks(existing: dict, attnroute_entry: dict) -> dict:
     return merged
 
 
-def install_agy_hooks(python_cmd: str, hooks_file: Path | None = None) -> Path:
+def install_agy_hooks(python_cmd: str, hooks_file: Path | None = None,
+                      router: bool = True) -> Path:
     """Install or update attnroute hooks in Antigravity's hooks.json."""
     target = hooks_file if hooks_file is not None else AGY_HOOKS_FILE
-    existing = {}
-    if target.exists():
-        try:
-            parsed = json.loads(target.read_text(encoding="utf-8"))
-            if isinstance(parsed, dict):
-                existing = parsed
-                backup = target.with_suffix(".json.bak")
-                backup.write_text(json.dumps(existing, indent=2), encoding="utf-8")
-                print(f"  AGY backup: {backup}")
-        except Exception:
-            pass
-    merged = merge_agy_hooks(existing, build_agy_hooks(python_cmd))
-    target.parent.mkdir(parents=True, exist_ok=True)
-    from attnroute.compat import safe_atomic_write
-    payload = json.dumps(merged, indent=2) + "\n"
-    if not safe_atomic_write(target, payload):
-        target.write_text(payload, encoding="utf-8")
+    existing = read_settings(target)
+    write_settings(target, merge_agy_hooks(existing, build_agy_hooks(python_cmd, router)))
     return target
+
 
 # Pool scripts that live alongside attnroute but aren't part of the package
 POOL_SCRIPTS = ["pool-auto-update.py", "pool-loader.py", "pool-extractor.py"]
@@ -208,19 +194,6 @@ def detect_python_command() -> str:
             continue
     print("  WARN: Could not detect Python, using 'python3' fallback", file=sys.stderr)
     return "python3"  # Best guess fallback
-
-
-def detect_entry_points() -> bool:
-    """Check if attnroute entry points are available on PATH."""
-    return shutil.which("attnroute-router") is not None
-
-
-def find_script(name: str) -> str:
-    """Find a script by name, checking scripts/ dir."""
-    candidate = SCRIPTS_DIR / name
-    if candidate.exists():
-        return str(candidate).replace("\\", "/")
-    return name
 
 
 def build_hook_command(module_name: str, python_cmd: str) -> str:
@@ -293,19 +266,160 @@ def merge_hooks(existing_hooks: dict, new_hooks: dict) -> dict:
     return merged
 
 
-def build_settings(python_cmd: str, use_entry_points: bool = False, include_pool: bool = True) -> dict:
-    """Build the Claude Code settings.json hook configuration."""
+def _short_path(path: str) -> str:
+    """The Windows 8.3 form of a path, which has no spaces, or the path itself."""
+    try:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(1024)
+        n = ctypes.windll.kernel32.GetShortPathNameW(path, buf, 1024)
+        return buf.value if 0 < n < 1024 else path
+    except (AttributeError, OSError):
+        return path
+
+
+def hook_python(fallback: str = "python3") -> str:
+    """The interpreter attnroute is installed in, written so that every shell can start it.
+
+    A bare `py -3` or `python3` is whatever that name means on this machine, which is not where
+    attnroute lives when it was installed with pipx or in a virtual environment.
+
+    Quoted only when it has to be: Claude Code on Windows runs hooks in PowerShell when there is
+    no Git Bash, and PowerShell reads a line that starts with a quote as a string, not a command.
+    """
+    exe = sys.executable
+    if not exe:
+        return fallback
+    plain = re.compile(r"[\w:/.+~-]+")
+    if sys.platform == "win32":
+        path = Path(exe).as_posix()
+        if not plain.fullmatch(path):
+            path = Path(_short_path(exe)).as_posix()
+        return path if plain.fullmatch(path) else f'"{path}"'
+    return shlex.quote(exe)
+
+
+_OWN_HOOK = re.compile(r"-m\s+attnroute\.(\w+)")
+
+
+def own_module(hook) -> str | None:
+    """Which attnroute module a hook entry runs, or None when it is somebody else's."""
+    command = hook.get("command", "") if isinstance(hook, dict) else hook
+    m = _OWN_HOOK.search(command if isinstance(command, str) else "")
+    return m.group(1) if m else None
+
+
+def strip_own_hooks(hooks: dict, modules=None) -> dict:
+    """The same hooks without attnroute's (or without those of `modules`). Everything else is
+    kept as it was, a group with nothing left in it goes, and so does an empty event."""
+    out = {}
+    for event, groups in hooks.items():
+        if not isinstance(groups, list):
+            out[event] = groups
+            continue
+        kept = []
+        for group in groups:
+            entries = group.get("hooks") if isinstance(group, dict) else None
+            if not isinstance(entries, list):
+                kept.append(group)
+                continue
+            rest = [h for h in entries
+                    if own_module(h) is None or (modules is not None and own_module(h) not in modules)]
+            if len(rest) == len(entries):
+                kept.append(group)
+            elif rest:
+                kept.append({**group, "hooks": rest})
+        if kept:
+            out[event] = kept
+    return out
+
+
+class SettingsUnreadable(RuntimeError):
+    """The settings file is there and cannot be understood, so it must not be rewritten."""
+
+
+def read_settings(path: Path) -> dict:
+    """-> the settings, {} when there is no file. Raises rather than returning {} for a file with
+    a typo in it: writing over that would throw away everything the user had configured."""
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        raise SettingsUnreadable(f"{path} could not be read ({exc}). Nothing was changed. "
+                                 "Fix the file, then run this again.") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("hooks", {}), dict):
+        raise SettingsUnreadable(f"{path} does not have the expected shape. Nothing was changed.")
+    return data
+
+
+def write_settings(path: Path, data: dict) -> None:
+    """Replace the file, keeping a copy of the old one beside it. The new text is made and
+    checked before anything on disk changes."""
+    from attnroute.compat import safe_atomic_write
+    payload = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    try:
+        payload.encode("utf-8")
+    except UnicodeEncodeError:                    # half of a surrogate pair, legal as an escape
+        payload = json.dumps(data, indent=2) + "\n"
+    path = path.resolve()                         # a dotfiles symlink stays a symlink
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        shutil.copyfile(path, path.with_suffix(".json.bak"))
+    if not safe_atomic_write(path, payload):
+        raise SettingsUnreadable(f"{path} could not be written. The previous version is in "
+                                 f"{path.with_suffix('.json.bak')}.")
+
+
+def uninstall() -> int:
+    """Take attnroute's hooks out of Claude Code and Antigravity. Nothing else is touched."""
+    # Everything is read before anything is written, so a broken file stops all of it.
+    settings = read_settings(SETTINGS_FILE)
+    agy = {p: read_settings(p) for p in (AGY_HOOKS_FILE, Path.cwd() / ".agents" / "hooks.json")}
+    done = 0
+    if settings.get("hooks"):
+        left = strip_own_hooks(settings["hooks"])
+        if left != settings["hooks"]:
+            settings["hooks"] = left
+            if not left:
+                del settings["hooks"]
+            write_settings(SETTINGS_FILE, settings)
+            print(f"  Removed from {SETTINGS_FILE}")
+            done += 1
+    for path, entries in agy.items():
+        if "attnroute" in entries:
+            del entries["attnroute"]
+            write_settings(path, entries)
+            print(f"  Removed from {path}")
+            done += 1
+    print("  Hooks removed. Your notes and logs were kept in ~/.claude/attn_state and "
+          "~/.claude/telemetry." if done else "  No attnroute hooks were installed. For hooks "
+          "installed with --project-local, run this in that project's folder.")
+    return 0
+
+
+def build_settings(python_cmd: str, use_entry_points: bool = False, include_pool: bool = True,
+                   router: bool = True) -> dict:
+    """Build the Claude Code settings.json hook configuration.
+
+    The output cap and the compaction handback are always there. The router and what feeds it
+    are there when `router` is true.
+    """
+    def run(module, **extra):
+        return {"type": "command", "command": build_hook_command(module, python_cmd), **extra}
+
     hooks = {
-        "UserPromptSubmit": [{"hooks": [
-            {"type": "command", "command": build_hook_command("context_router", python_cmd)},
-        ]}],
-        "SessionStart": [{"hooks": [
-            {"type": "command", "command": build_hook_command("session_init", python_cmd)},
-        ]}],
-        "Stop": [{"hooks": [
-            {"type": "command", "command": build_hook_command("telemetry_record", python_cmd)},
-        ]}],
+        "PreToolUse": [{"matcher": "Bash", "hooks": [run("output_cap")]}],
+        # Only writes a log line, so nobody has to wait for it.
+        "PostToolUse": [{"matcher": "Bash", "hooks": [run("output_cap", **{"async": True})]}],
+        "SessionStart": [{"hooks": [run("session_state")]}],
+        "PreCompact": [{"hooks": [run("session_state")]}],
+        "Stop": [{"hooks": [run("session_state")]}],
     }
+    if not router:
+        return {"hooks": hooks}
+    hooks["UserPromptSubmit"] = [{"hooks": [run("context_router")]}]
+    hooks["SessionStart"][0]["hooks"].append(run("session_init"))
+    hooks["Stop"][0]["hooks"].append(run("telemetry_record"))
 
     # Add pool scripts if they exist (they're not part of attnroute package)
     if include_pool:
@@ -330,86 +444,6 @@ def build_settings(python_cmd: str, use_entry_points: bool = False, include_pool
             })
 
     return {"hooks": hooks}
-
-
-def scan_projects() -> list:
-    """Find directories with .claude/ that might benefit from keywords.json."""
-    projects = []
-    seen = set()
-
-    print("  Scanning for projects...", end="", flush=True)
-
-    def add_if_project(path: Path, is_cwd: bool = False):
-        """Check if path has .claude/ and add to results."""
-        try:
-            resolved = str(path.resolve())
-        except (OSError, ValueError) as e:
-            if is_cwd:
-                print(f"\n  WARN: Could not resolve CWD: {e}", end="", flush=True)
-            return
-        if resolved in seen:
-            return
-        claude_dir = path / ".claude"
-
-        # Check if .claude exists at all
-        if claude_dir.exists():
-            if claude_dir.is_dir():
-                seen.add(resolved)
-                projects.append({
-                    "path": resolved,
-                    "has_keywords": (claude_dir / "keywords.json").exists(),
-                    "has_md": any(claude_dir.glob("**/*.md")),
-                })
-                print(".", end="", flush=True)
-            elif is_cwd:
-                # .claude exists but is a file, not directory - warn user
-                print(f"\n  WARN: {claude_dir} exists but is a file, not a directory", end="", flush=True)
-        elif is_cwd:
-            # For CWD, check if there's a case-sensitivity issue
-            parent_contents = [p.name for p in path.iterdir() if p.name.lower() == ".claude"]
-            if parent_contents:
-                print(f"\n  WARN: Found '{parent_contents[0]}' but expected '.claude' (case mismatch?)", end="", flush=True)
-
-    # 1. Always check CWD first
-    add_if_project(Path.cwd(), is_cwd=True)
-
-    # 2. Check immediate children of home (original behavior)
-    home = Path.home()
-    try:
-        for item in home.iterdir():
-            if item.is_dir() and not item.name.startswith("."):
-                add_if_project(item)
-    except PermissionError:
-        pass
-
-    # 3. Check two levels deep for common structures like ~/code/project/
-    try:
-        for item in home.iterdir():
-            if not item.is_dir() or item.name.startswith("."):
-                continue
-            try:
-                for subitem in item.iterdir():
-                    if subitem.is_dir() and not subitem.name.startswith("."):
-                        add_if_project(subitem)
-            except PermissionError:
-                continue
-    except PermissionError:
-        pass
-
-    # 4. On Windows, also check drive roots (one level deep)
-    if sys.platform == "win32":
-        for drive in ["C:\\", "D:\\"]:
-            if Path(drive).exists():
-                try:
-                    for item in Path(drive).iterdir():
-                        if item.is_dir() and not item.name.startswith("."):
-                            add_if_project(item)
-                except PermissionError:
-                    continue
-
-    print(f" found {len(projects)}")
-
-    return projects
 
 
 def generate_keywords_template(project_path: Path) -> dict:
@@ -493,188 +527,68 @@ def generate_keywords_template(project_path: Path) -> dict:
     return template
 
 
-def main(target: str = "auto", project_local: bool = False):
-    """Main installer entry point.
+def main(target: str = "auto", project_local: bool = False, router: bool | None = None) -> int:
+    """Install the hooks. -> exit code
 
     Args:
-        target: Which runtime(s) to install hooks for: "auto" (detect installed
-            runtimes, installing for Claude Code, Antigravity, or both),
-            "claude", "agy", or "all".
-        project_local: For Antigravity, write to `.agents/hooks.json` in the
-            current directory instead of `~/.gemini/config/hooks.json`.
+        target: "auto" (whatever is installed), "claude", "agy", or "all".
+        project_local: Write Antigravity hooks to `.agents/hooks.json` in the current directory.
+        router: Also install the context router. None keeps whatever is there now, so upgrading
+            does not add it and does not take it away.
     """
-    print()
-    print(f"  attnroute v{VERSION}")
-    print("  Context routing & session hooks for Claude Code and Antigravity")
-    print("─" * 56)
-    print()
-
-    # Detect environment
-    platform = sys.platform
-    python_cmd = detect_python_command()
-    use_entry_points = detect_entry_points()
+    from attnroute import levers
     runtimes = detect_runtimes()
+    install_claude = target in ("claude", "all") or (
+        target == "auto" and (runtimes["claude"] or not runtimes["agy"]))
+    install_agy = target in ("agy", "all") or (target == "auto" and runtimes["agy"])
+    python_cmd = hook_python(detect_python_command() if not sys.executable else "python3")
 
-    if target == "claude":
-        install_claude, install_agy = True, False
-    elif target == "agy":
-        install_claude, install_agy = False, True
-    elif target == "all":
-        install_claude, install_agy = True, True
-    else:  # "auto"
-        install_claude = runtimes["claude"] or not runtimes["agy"]
-        install_agy = runtimes["agy"]
+    agy_target = (Path.cwd() / ".agents" / "hooks.json") if project_local else AGY_HOOKS_FILE
+    # Both files are read before either is written, so a broken one stops all of it.
+    settings = read_settings(SETTINGS_FILE) if install_claude else {}
+    agy_now = read_settings(agy_target) if install_agy else {}
+    agy_entry = agy_now.get("attnroute")
+    agy_router = router if router is not None else (isinstance(agy_entry, dict)
+                                                    and "PreInvocation" in agy_entry)
 
-    mode = "pip entry points" if use_entry_points else f"script paths ({python_cmd})"
-    active_targets = [
-        name for name, on in (("Claude Code", install_claude), ("Antigravity", install_agy)) if on
-    ]
-    print(f"  Platform   {platform}")
-    print(f"  Python     {python_cmd}")
-    print(f"  Mode       {mode}")
-    print(f"  Targets    {', '.join(active_targets)}")
-    print()
-
-    # Check dependencies
-    deps = check_dependencies()
-    installed = sum(1 for d in deps.values() if d["installed"])
-    total = len(deps)
-    print(f"  Dependencies ({installed}/{total}):")
-    for name, info in deps.items():
-        if info["installed"]:
-            print(f"    + {name:<26} v{info['version']} ({info['purpose']})")
-        else:
-            print(f"    - {name:<26} missing ({info['fallback']})")
-
-    if installed < total:
-        print("\n  To install all dependencies:")
-        print("    pip install attnroute[all]")
-    print()
-
-    # Ensure telemetry directory
-    TELEMETRY_DIR.mkdir(parents=True, exist_ok=True)
-    print(f"  Telemetry dir: {TELEMETRY_DIR}")
-
+    print(f"\nattnroute {VERSION}\n")
     if install_claude:
-        # Check for existing settings
-        existing = {}
-        if SETTINGS_FILE.exists():
-            try:
-                existing = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
-                # Create backup before modifying
-                backup_file = SETTINGS_FILE.with_suffix(".json.bak")
-                backup_file.write_text(json.dumps(existing, indent=2), encoding="utf-8")
-                print(f"  Backup: {backup_file}")
-            except Exception:
-                pass
-
-        # Check for pool scripts
-        has_pool = any((SCRIPTS_DIR / p).exists() for p in POOL_SCRIPTS)
-
-        # Build new settings
-        new_settings = build_settings(python_cmd, use_entry_points, include_pool=has_pool)
-
-        # Merge hooks with existing hooks (preserves user's other hooks)
-        existing_hooks = existing.get("hooks", {})
-        new_hooks = new_settings.get("hooks", {})
-        new_settings["hooks"] = merge_hooks(existing_hooks, new_hooks)
-
-        # Merge with existing non-hook settings
-        for key, value in existing.items():
-            if key != "hooks":
-                new_settings[key] = value
-
-        # Write settings atomically
-        SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        from attnroute.compat import safe_atomic_write
-        settings_payload = json.dumps(new_settings, indent=2)
-        if not safe_atomic_write(SETTINGS_FILE, settings_payload):
-            SETTINGS_FILE.write_text(settings_payload, encoding="utf-8")
-        print(f"  Claude Code settings: {SETTINGS_FILE} (updated)")
-
-        # Show hook summary
-        hook_count = sum(
-            len(group["hooks"])
-            for event_hooks in new_settings["hooks"].values()
-            for group in event_hooks
-        )
-        print(f"  Claude Code hooks: {hook_count} across {len(new_settings['hooks'])} events")
-        if has_pool:
-            print(f"  Pool scripts: included (found in {SCRIPTS_DIR})")
+        existing = settings.get("hooks", {})
+        installed = {own_module(h) for groups in existing.values() if isinstance(groups, list)
+                     for g in groups if isinstance(g, dict) for h in g.get("hooks") or []}
+        if router is None:
+            router = "context_router" in installed
+        new = build_settings(python_cmd, include_pool=False, router=router)["hooks"]
+        replaced = {own_module(h) for groups in new.values() for g in groups for h in g["hooks"]}
+        if not router:
+            replaced |= {"context_router", "session_init", "telemetry_record"}
+        settings["hooks"] = merge_hooks(strip_own_hooks(existing, replaced), new)
+        write_settings(SETTINGS_FILE, settings)
+        TELEMETRY_DIR.mkdir(parents=True, exist_ok=True)
+        print(f"  Claude Code   {SETTINGS_FILE}")
+        print("    + output cap       long command output is shortened, the full text is kept")
+        print("    + handback         decisions you note survive a compaction")
+        if router:
+            print("    + context router   suggests files on every prompt")
 
     if install_agy:
-        agy_exe = f'"{Path(sys.executable).as_posix()}"' if sys.executable else python_cmd
-        agy_target = (Path.cwd() / ".agents" / "hooks.json") if project_local else AGY_HOOKS_FILE
-        written = install_agy_hooks(agy_exe, hooks_file=agy_target)
-        print(f"  Antigravity hooks: {written} (updated — 5 lifecycle events)")
+        print(f"  Antigravity   {install_agy_hooks(python_cmd, agy_target, agy_router)}")
 
-    # Try to build search index if deps available
-    maybe_build_search_index()
+    # A lever somebody set, on or off, is a decision. Only an absent one is ours to fill in.
+    if levers.resolve("cap_act")["source"] == "default":
+        levers.set_lever("cap_act", True)
+    if router:
+        maybe_build_search_index()
 
-    # Scan projects for optional keywords.json template generation
-    # Note: This is ONLY for doc routing (.claude/*.md files)
-    # Source code routing works automatically without any .claude/ directory
-    projects = scan_projects()
-    if projects:
-        needs_keywords = [p for p in projects if p["has_md"] and not p["has_keywords"]]
-        has_keywords = [p for p in projects if p["has_keywords"]]
+    print("""
+  Starts with your next session.
 
-        print(f"\n  Doc routing projects ({len(projects)} found):")
-        for p in has_keywords:
-            name = Path(p["path"]).name
-            print(f"    + {name:<24} keywords.json")
-        for p in needs_keywords:
-            name = Path(p["path"]).name
-            print(f"    - {name:<24} no keywords.json")
-
-        # Generate templates for projects without keywords.json
-        templates_written = 0
-        for p in needs_keywords:
-            project_path = Path(p["path"])
-            template_file = project_path / ".claude" / "keywords.json.template"
-            if not template_file.exists():
-                template = generate_keywords_template(project_path)
-                if template["keywords"]:
-                    template_file.write_text(json.dumps(template, indent=2), encoding="utf-8")
-                    templates_written += 1
-
-        if templates_written:
-            print(f"\n  Generated {templates_written} keywords.json.template file{'s' if templates_written != 1 else ''}")
-            print("  Rename to keywords.json and customize to activate doc routing.")
-    else:
-        # No .claude/ directories found - that's fine, source routing still works
-        print("\n  No .claude/ directories found (optional for doc routing)")
-
-    print()
-    print("─" * 56)
-    print("  Ready. Source code routing is active.")
-    print(f"  Hooks activate on next session ({', '.join(active_targets)}).")
-
-    # Hint about tree-sitter for faster indexing
-    if not deps.get("tree_sitter_languages", {}).get("installed", False):
-        print()
-        print("  Tip: Install tree-sitter-languages for 3-5x faster indexing:")
-        print("    pip install tree-sitter-languages")
-
-    print()
-
-    # Quick reference
-    report_cmd = 'attnroute-report' if use_entry_points else f"{python_cmd} \"{find_script('telemetry-report.py')}\""
-    history_cmd = 'attnroute-history' if use_entry_points else f"{python_cmd} \"{find_script('history.py')}\""
-    suggest_cmd = 'attnroute-suggest' if use_entry_points else f"{python_cmd} \"{find_script('advisor.py')}\""
-    oracle_cmd = 'attnroute-oracle' if use_entry_points else f"{python_cmd} \"{find_script('oracle.py')}\""
-    index_cmd = 'attnroute-index' if use_entry_points else f"{python_cmd} \"{find_script('indexer.py')}\""
-    print("  Commands:")
-    print(f"    {report_cmd} --days 7        # Usage report")
-    print(f"    {history_cmd} --stats        # Session history")
-    print(f"    {suggest_cmd}                # CLAUDE.md suggestions")
-    print(f"    {oracle_cmd}                 # Cost predictions")
-    print(f"    {index_cmd} status           # Search index status")
-    if not use_entry_points:
-        scripts_dir = Path(sys.executable).parent / "Scripts"
-        print(f"\n  Tip: add {scripts_dir} to PATH for shorter commands")
-    print()
+    attnroute ui          see where your usage goes
+    attnroute spend       the same, in the terminal
+    attnroute uninstall   take the hooks out again
+""")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

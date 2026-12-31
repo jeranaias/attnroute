@@ -7,7 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-30
+
+### Added
+- **`attnroute ui`**: a local dashboard with cost by day, model and project, what you could spend less on, the switches, and your saved notes. It listens on 127.0.0.1 only.
+- **`attnroute spend`**: the same report in the terminal, or as JSON. Prices are per model, with 5-minute and 1-hour cache writes kept apart.
+- **`attnroute mcp`**: notes and the spend report for Cursor, Codex, Claude Desktop and other MCP apps.
+- **`attnroute uninstall`**: removes attnroute's hooks and nothing else.
+- **`scripts/cap_trial.py`**: recomputes the output cap's randomized trial from transcripts.
+
+### Changed
+- **`attnroute init` installs the output cap and the compaction handback.** Before, it installed only the context router, and the features the README described were never switched on. The router is now optional (`--router`). An existing router install is kept.
+- **The Stop reminders are off by default.** Each one made the model answer once more over the whole context. Turn them on with `attnroute lever set nudge_act on`.
+- `attnroute savings` uses each model's own price ratios for cache reads and output.
+- `attnroute note add` in an ordinary terminal saves the note for that folder. New sessions there start with the folder's notes and one line on how to save one.
+- The README is shorter, and figures without a measurement behind them are gone.
+
 ### Fixed
+- **`init` replaced the whole `settings.json` when it could not be parsed.** It now stops and changes nothing.
+- **Hooks used whichever Python was first on the PATH**, so they failed when attnroute was installed with pipx or in a virtual environment. They now use the Python that attnroute runs in. Run `attnroute init` again to update them.
+- **Antigravity on Windows: output is no longer capped.** The PowerShell wrapper changed what some commands did and could lose an exit code.
+- `init` keeps a symlinked settings file a symlink, and no longer drops other Antigravity hooks from a file that starts with a byte order mark.
+- `init` no longer looks through your drives for projects or writes template files into them.
+- `attnroute status` lost its first lines on Windows when its output was piped.
 - **`output_cap` never logged the results it capped**: Claude Code hands PostToolUse the command PreToolUse rewrote, and the rewrite contains a `trap`, so the logger declined it as "sets its own trap". Only the held-out arm was recorded and `attnroute savings` stayed at NOT CHECKED. The logger now recovers the original command, records the treated arm (small results included), and logs the uncapped size and the tokens saved.
 
 ## [1.2.2] - 2026-11-19

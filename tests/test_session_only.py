@@ -12,6 +12,7 @@ and only one was reported.
       mechanical miss.
 """
 
+import json
 import os
 from pathlib import Path
 
@@ -91,8 +92,11 @@ class TestResumeAndClearGetAHandback:
         about whose rulings those are, to be decided on purpose rather than by being in a
         tuple."""
         self._with_a_ruling()
-        assert ss.hook({"hook_event_name": "SessionStart", "source": source,
-                        "session_id": "s", "cwd": str(repo)}, repo=repo) is None
+        out = ss.hook({"hook_event_name": "SessionStart", "source": source,
+                       "session_id": "s", "cwd": str(repo)}, repo=repo)
+        # A new session may be told how to save a decision, and nothing about this one.
+        notes = ss.load("s")["notes"]
+        assert notes and all(n["text"] not in json.dumps(out) for n in notes)
 
     def test_the_sources_are_listed_rather_than_inferred(self):
         assert ss.HANDBACK_SOURCES == ("compact", "resume", "clear")

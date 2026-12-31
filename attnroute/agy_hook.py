@@ -150,30 +150,6 @@ def _already_routed_prompt(sid: str, prompt: str) -> bool:
     return False
 
 
-def _wrap_powershell_cap(cmd: str, out_path: str, head_chars: int, tail_chars: int, cap_chars: int) -> str:
-    """Wrap a PowerShell command so oversized output is truncated head+tail and saved to disk.
-
-    Preserves the command's exit code via $LASTEXITCODE. Full output is always
-    kept at `out_path` so nothing is lost.
-    """
-    esc_path = out_path.replace("'", "''")
-    return (
-        f"$__ar_out = '{esc_path}'; "
-        f"$__ar_rc = 0; "
-        f"& {{ {cmd} }} *> $__ar_out; "
-        f"if ($null -ne $LASTEXITCODE) {{ $__ar_rc = $LASTEXITCODE }} elseif (-not $?) {{ $__ar_rc = 1 }}; "
-        f"$__ar_raw = Get-Content -LiteralPath $__ar_out -Raw -ErrorAction SilentlyContinue; "
-        f"if ($null -eq $__ar_raw) {{ $__ar_raw = '' }}; "
-        f"if ($__ar_raw.Length -le {cap_chars}) {{ [Console]::Write($__ar_raw) }} "
-        f"else {{ "
-        f"[Console]::Write($__ar_raw.Substring(0, {head_chars})); "
-        f"[Console]::Write(\"`n`n[attnroute output_cap: $($__ar_raw.Length) chars -> head {head_chars} + tail {tail_chars}; full output: $__ar_out]`n`n\"); "
-        f"[Console]::Write($__ar_raw.Substring($__ar_raw.Length - {tail_chars})); "
-        f"}}; "
-        f"exit $__ar_rc"
-    )
-
-
 def _handle_session_start(payload: dict[str, Any]) -> dict[str, Any]:
     sid = _session_id(payload)
     cwd = _cwd(payload)
@@ -190,9 +166,10 @@ def _handle_session_start(payload: dict[str, Any]) -> dict[str, Any]:
 
     # If the session (or repo) already has pinned rulings / explicit notes, surface them.
     state = session_state.load(sid)
-    if state.get("notes"):
-        built = session_state.handback(state, {}, repo=cwd)
-        text = built.get("text") or ""
+    shared = session_state.project_notes_text(cwd)
+    if state.get("notes") or shared:
+        built = session_state.handback(state, {}, repo=cwd) if state.get("notes") else {}
+        text = "\n\n".join(t for t in (built.get("text"), shared) if t)
         if text.strip():
             session_state.mark_handed_back(state, built.get("included") or [])
             session_state.save(sid, state)
@@ -317,21 +294,9 @@ def _handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
             return {"decision": "ask"}
 
         if sys.platform == "win32":
-            # Avoid wrapping commands with explicit PowerShell trap or interactive heredocs
-            if "trap " in cmd.lower() or "@'" in cmd or '@"' in cmd:
-                return {"decision": "ask"}
-            try:
-                d = oc.outputs_dir()
-                d.mkdir(parents=True, exist_ok=True)
-                oc.sweep(d)
-                digest = hashlib.sha256(
-                    f"{sid}\x1f{cmd}\x1f{os.getpid()}".encode("utf-8", "surrogatepass")
-                ).hexdigest()
-                out_path = str(d / f"{digest[:16]}.log")
-            except OSError:
-                return {"decision": "ask"}
-            wrapped = _wrap_powershell_cap(cmd, out_path, oc.HEAD_CHARS, oc.TAIL_CHARS, oc.CAP_CHARS)
-            return {"decision": "ask", "overwrite": {"CommandLine": wrapped}}
+            # Not on PowerShell. The wrapper this had changed what a command did: a trailing
+            # comment broke it, `exit 3` lost the output, and a failed cmdlet returned 0.
+            return {"decision": "ask"}
 
         # POSIX shell (macOS / Linux): reuse output_cap's exact battle-tested wrapper
         claude_payload = {

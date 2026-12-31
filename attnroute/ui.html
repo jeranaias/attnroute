@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>attnroute</title>
+<style>
+:root{color-scheme:light dark;--page:#f9f9f9;--card:#fff;--ink:#191919;--soft:#666;--line:#e7e7e7;--axis:#c2c2c2;--main:#257de0;--agents:#f47230;--bad:#dc3c3d}
+@media (prefers-color-scheme:dark){:root{--page:#0b0b0b;--card:#191919;--ink:#efefef;--soft:#9c9c9c;--line:#303030;--axis:#474747;--main:#338ced;--agents:#e76624;--bad:#eb6263}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1040px;margin:0 auto;padding:28px 20px 64px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:28px}
+h1{font-size:18px;margin:0;font-weight:650}
+h2{font-size:16px;margin:0 0 10px;font-weight:650}
+p{margin:0}.under{margin:-6px 0 14px}.finding .do{margin-top:6px}.soft{color:var(--soft)}.small{font-size:13px}
+.range{display:flex;border:1px solid var(--axis);border-radius:8px;overflow:hidden}
+.range button{border:0;background:none;color:var(--ink);font:inherit;font-size:14px;padding:7px 14px;cursor:pointer}
+.range button[aria-pressed=true]{background:var(--ink);color:var(--card)}
+:focus-visible{outline:2px solid var(--main);outline-offset:2px}
+.range button:focus-visible{outline-offset:-3px}
+.total{font-size:52px;line-height:1.1;font-weight:680;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+section{margin-top:36px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px}
+.finding{display:grid;grid-template-columns:110px 1fr;gap:4px 20px;padding:18px 0;border-top:1px solid var(--line)}
+.finding:first-child{border-top:0;padding-top:0}.finding:last-child{padding-bottom:0}
+.finding .usd{font-size:22px;font-weight:650;font-variant-numeric:tabular-nums}
+.finding h3{margin:0;font-size:15px;font-weight:650}
+.finding code{display:block;margin-top:8px;padding:8px 10px;background:var(--page);border-radius:6px;font:13px/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.chart{position:relative;height:200px;display:flex;align-items:flex-end;border-bottom:1px solid var(--axis);margin:44px 0 0 48px}
+.grid{position:absolute;left:0;right:0;border-top:1px solid var(--line)}
+.grid span{position:absolute;right:100%;margin-right:8px;transform:translateY(-50%);font-size:12px;color:var(--soft);white-space:nowrap}
+.day{position:relative;flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:2px;background:none;border:0;padding:0;min-width:0}
+.day i{display:block;width:70%;max-width:24px;background:var(--main)}
+.day i.agents{background:var(--agents)}
+.day i:first-of-type{border-radius:4px 4px 0 0}
+.day:hover i,.day:focus i{opacity:.8}
+.days{display:flex;margin:6px 0 0 48px;font-size:12px;color:var(--soft)}
+.days span{flex:1;text-align:center;white-space:nowrap;min-width:0}
+.legend{display:flex;gap:18px;font-size:13px;color:var(--soft);margin-top:6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:var(--main)}
+.legend i.agents{background:var(--agents)}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--card);font-size:13px;padding:8px 10px;border-radius:6px;white-space:pre;z-index:5}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:20px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{font-weight:500;color:var(--soft);text-align:left;font-size:13px}
+td,th{padding:7px 0;border-bottom:1px solid var(--line)}tr:last-child td{border-bottom:0}
+td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
+td:first-child{overflow-wrap:anywhere;padding-right:12px}
+details{margin-top:14px}summary{cursor:pointer;color:var(--soft);font-size:13px}
+.switch{display:flex;gap:20px;justify-content:space-between;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
+.switch:first-child{border-top:0;padding-top:0}.switch:last-child{padding-bottom:0}
+[role=switch]{flex:none;width:44px;height:26px;border-radius:13px;border:0;background:var(--axis);position:relative;cursor:pointer}
+[role=switch]::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .12s}
+[role=switch][aria-checked=true]{background:var(--main)}[role=switch][aria-checked=true]::after{left:21px}
+[role=switch]:disabled{opacity:.5;cursor:default}
+.note{padding:10px 0;border-top:1px solid var(--line)}.note:first-child{border-top:0;padding-top:0}
+#error{color:var(--bad)}[hidden]{display:none!important}
+@media (max-width:560px){.finding{grid-template-columns:1fr}.total{font-size:42px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>attnroute</h1>
+  <div class="range" role="group" aria-label="Period" id="range"></div>
+</header>
+<p id="status" role="status" class="soft">Reading your transcripts…</p>
+<p id="error" role="alert" hidden></p>
+<div id="spend" hidden>
+  <div class="total" id="total"></div>
+  <p id="summary"></p>
+  <p class="soft small">At API list prices. On a subscription this shows usage, not your bill.</p>
+  <section><h2>Where you could spend less</h2>
+    <p class="soft small under">These overlap, so do not add them up.</p>
+    <div class="card" id="findings"></div></section>
+  <section><h2>By day</h2><div class="card">
+    <div class="legend"><span><i></i>Your sessions</span><span><i class="agents"></i>Subagents</span></div>
+    <div class="chart" id="chart"></div><div class="days" id="days" aria-hidden="true"></div>
+    <details><summary>Show as a table</summary><table id="daytable"></table></details></div></section>
+  <section class="two">
+    <div><h2>By model</h2><div class="card"><table id="models"></table></div></div>
+    <div><h2>By project</h2><div class="card"><table id="projects"></table></div></div>
+  </section>
+</div>
+<section><h2>Switches</h2><p class="soft small under">Running sessions pick these up right away.</p><div class="card" id="switches"></div></section>
+<section id="notesbox" hidden><h2>Saved decisions</h2><p class="soft small under">The newest notes from your sessions and projects.</p><div class="card" id="notes"></div></section>
+</main>
+<div id="tip" hidden></div>
+<script>
+const TOKEN="__TOKEN__",$=id=>document.getElementById(id);
+const usd=(n,d)=>"$"+n.toLocaleString("en-US",{minimumFractionDigits:d??2,maximumFractionDigits:d??2});
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
+async function api(path,body){
+  const r=await fetch(path,{method:body?"POST":"GET",headers:{"X-Attnroute-Token":TOKEN,"Content-Type":"application/json"},body:body&&JSON.stringify(body)});
+  const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
+function fail(e){$("error").textContent=e instanceof TypeError?"The dashboard has stopped. Run attnroute ui again.":e.message;$("error").hidden=false;$("status").hidden=true}
+function table(node,head,rows){node.replaceChildren();const h=el("tr");head.forEach(t=>{const c=el("th",t);c.scope="col";h.append(c)});node.append(h);
+  rows.forEach(r=>{const tr=el("tr");r.forEach(t=>tr.append(el("td",t)));node.append(tr)})}
+const short=d=>new Date(d+"T12:00").toLocaleDateString(undefined,{month:"short",day:"numeric"});
+function fillDays(list,days,end){const by=Object.fromEntries(list.map(d=>[d.day,d])),out=[];
+  for(let i=days-1;i>=0;i--){const t=new Date(end*1000);t.setDate(t.getDate()-i);
+    const k=[t.getFullYear(),String(t.getMonth()+1).padStart(2,"0"),String(t.getDate()).padStart(2,"0")].join("-");out.push(by[k]||{day:k,main:0,agents:0})}
+  return out}
+function chart(list){const c=$("chart"),top=Math.max(...list.map(d=>d.main+d.agents),.01);
+  const mag=10**Math.floor(Math.log10(top/2)),step=[1,2,5,10].map(m=>m*mag).find(s=>top/s<=4)||10*mag,max=Math.ceil(top/step)*step;
+  c.replaceChildren();$("days").replaceChildren();
+  for(let v=step;v<=max+step/9;v+=step){const g=el("div",null,"grid");g.style.bottom=v/max*100+"%";g.append(el("span",usd(v,step<1?2:0)));c.append(g)}
+  const every=Math.ceil(list.length/(innerWidth<560?4:7));
+  list.forEach((d,i)=>{const b=el("button",null,"day");b.type="button";
+    const text=`${short(d.day)}\nYour sessions  ${usd(d.main)}\nSubagents  ${usd(d.agents)}`;b.setAttribute("aria-label",text.replaceAll("\n",", "));
+    [["agents",d.agents],["main",d.main]].forEach(([k,v])=>{if(v>0){const s=el("i",null,k);s.style.height=`calc(${v/max*100}% - ${k=="agents"&&d.main>0?2:0}px)`;b.append(s)}});
+    const show=()=>{const r=b.getBoundingClientRect(),t=$("tip");t.textContent=text;t.hidden=false;
+      t.style.left=Math.max(8,Math.min(innerWidth-t.offsetWidth-8,r.left+r.width/2-t.offsetWidth/2))+"px";t.style.top=Math.max(8,r.top-t.offsetHeight-6)+"px"};
+    b.onmouseenter=b.onfocus=show;b.onmouseleave=b.onblur=()=>$("tip").hidden=true;c.append(b);
+    $("days").append(el("span",(list.length-1-i)%every==0?short(d.day):""))});
+  table($("daytable"),["Day","Your sessions","Subagents"],list.map(d=>[short(d.day),usd(d.main),usd(d.agents)]))}
+let asked=0;
+async function load(days){const mine=++asked;
+  document.querySelectorAll("#range button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.days==days));
+  $("status").textContent="Reading your transcripts…";$("status").hidden=false;$("error").hidden=true;
+  let r;try{r=await api("/api/spend?days="+days)}catch(e){if(mine==asked)fail(e);return}
+  if(mine!=asked)return;
+  $("status").hidden=true;
+  if(!r.calls){$("spend").hidden=true;$("status").textContent="No Claude Code usage found in this period.";$("status").hidden=false;return}
+  $("spend").hidden=false;$("total").textContent=usd(r.total);
+  $("summary").textContent=`${r.calls.toLocaleString("en-US")} model calls. Subagents were ${Math.round(r.agent_usd/r.total*100)}% of it.`+
+    (r.cap.results?` The output cap kept about ${r.cap.tokens.toLocaleString("en-US")} tokens out, worth about ${usd(r.cap.usd)}.`:"")+
+    (Object.keys(r.unpriced).length?` Not counted, no known price: ${Object.keys(r.unpriced).join(", ")}.`:"");
+  const box=$("findings");box.replaceChildren();
+  r.findings.forEach(f=>{const d=el("div",null,"finding"),l=el("div"),x=el("div");
+    l.append(el("div",usd(f.usd),"usd"),el("div",f.kind=="measured"?"spent on this":"possible saving","soft small"));
+    x.append(el("h3",f.title),el("p",f.detail,"soft"),f.fix.startsWith("~")?el("code",f.fix):el("p",f.fix,"do"));d.append(l,x);box.append(d)});
+  if(!r.findings.length)box.append(el("p","Nothing worth changing was found.","soft"));
+  chart(fillDays(r.by_day,days+1,r.generated));
+  table($("models"),["Model","Cost"],r.by_model.map(m=>[m.name.replace("claude-",""),usd(m.usd)]));
+  table($("projects"),["Project","Cost"],r.by_project.map(m=>[m.name,usd(m.usd)]))}
+function drawSwitches(list){const box=$("switches"),active=document.activeElement&&document.activeElement.id;box.replaceChildren();
+  list.forEach(s=>{const d=el("div",null,"switch"),t=el("div"),b=el("button"),n=el("div",s.title);n.id="t-"+s.name;b.id="s-"+s.name;
+    t.append(n,el("p",s.locked?s.detail+" Set by an environment variable, so it can't be changed here.":s.detail,"soft small"));
+    b.type="button";b.setAttribute("role","switch");b.setAttribute("aria-checked",s.on);b.setAttribute("aria-labelledby",n.id);b.disabled=s.locked;
+    b.onclick=async()=>{try{drawSwitches((await api("/api/switch",{name:s.name,on:!s.on})).switches)}catch(e){fail(e)}};
+    d.append(t,b);box.append(d)});if(active&&$(active))$(active).focus()}
+[[1,"24 hours"],[7,"7 days"],[30,"30 days"],[90,"90 days"]].forEach(([d,t])=>{const b=el("button",t);b.type="button";b.dataset.days=d;b.onclick=()=>load(d);$("range").append(b)});
+load(7);
+api("/api/state").then(s=>{drawSwitches(s.switches);$("notesbox").hidden=!s.notes.length;
+  s.notes.forEach(n=>{const d=el("div",null,"note");d.append(el("div",n.text),el("div",`${n.kind}, ${n.at.slice(0,10)}`,"soft small"));$("notes").append(d)})}).catch(fail);
+</script>
+</body>
+</html>

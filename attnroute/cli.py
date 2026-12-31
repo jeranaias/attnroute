@@ -22,10 +22,47 @@ from pathlib import Path
 
 def cmd_init(args):
     """Initialize attnroute for Claude Code and/or Antigravity."""
+    from attnroute.installer import SettingsUnreadable
     from attnroute.installer import main as installer_main
-    target = getattr(args, "target", "auto")
-    project_local = bool(getattr(args, "project_local", False))
-    installer_main(target=target, project_local=project_local)
+    try:
+        return installer_main(target=args.target, project_local=args.project_local,
+                              router=args.router)
+    except SettingsUnreadable as exc:
+        print(f"[attnroute] {exc}", file=sys.stderr)
+        return 1
+
+
+def cmd_uninstall(args):
+    """Take the hooks out again."""
+    from attnroute.installer import SettingsUnreadable, uninstall
+    try:
+        return uninstall()
+    except SettingsUnreadable as exc:
+        print(f"[attnroute] {exc}", file=sys.stderr)
+        return 1
+
+
+def cmd_spend(args):
+    """Where the money goes."""
+    from attnroute import spend
+    result = spend.analyse(days=args.days)
+    if args.json:
+        import json
+        print(json.dumps(result, indent=2))
+    else:
+        print(spend.render(result))
+
+
+def cmd_ui(args):
+    """The local dashboard."""
+    from attnroute.ui import serve
+    return serve(port=args.port, open_browser=not args.no_open)
+
+
+def cmd_mcp(args):
+    """MCP server on stdio."""
+    from attnroute.mcp_server import main as mcp_main
+    return mcp_main()
 
 
 def cmd_status(args):
@@ -477,6 +514,7 @@ def cmd_note(args):
         amend_note,
         check_promotion,
         load,
+        project_key,
         remove_note,
         save,
         session_from_env,
@@ -485,10 +523,10 @@ def cmd_note(args):
     session = args.session
     if not session:
         found = session_from_env()
-        if not found["session"]:
-            print(f"[attnroute] {found['why']}", file=sys.stderr)
-            return 1
         session = found["session"]
+    folder = None
+    if not session:                    # an ordinary terminal: the note belongs to this folder
+        session, folder = project_key(args.repo or ".")
     state = load(session)
     if args.kind not in KINDS:
         print(f"[attnroute] kind must be one of: {', '.join(KINDS)}", file=sys.stderr)
@@ -537,6 +575,10 @@ def cmd_note(args):
     note = add_note(state, text, kind=args.kind, promoted_to=args.promoted_to,
                     source=args.source)
     save(session, state)
+    if folder is not None and not args.promoted_to:
+        print(f"[attnroute] saved {note['kind']} {note['id']} for {folder}. New sessions there "
+              "will see it.", file=sys.stderr)
+        return 0
 
     promotion = check_promotion(note, args.repo or ".")
     print(f"[attnroute] recorded {note['kind']} {note['id']}: {promotion['state']} "
@@ -895,7 +937,11 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Commands:
-  attnroute init              Initialize for current project
+  attnroute init              Install the hooks
+  attnroute ui                Open the local dashboard
+  attnroute spend             Where your usage goes, and what would lower it
+  attnroute mcp               MCP server for other assistants
+  attnroute uninstall         Take the hooks out again
   attnroute status            Check configuration and features
   attnroute report            Show efficiency metrics
   attnroute diagnostic        Generate report for bug reports
@@ -913,7 +959,8 @@ Commands:
 WHAT IT SAVES, AS MEASURED RATHER THAN AS CLAIMED:
   Run `attnroute savings`. As of 2026-10-14, on 14 treated against 12 baseline sessions,
   it reads 8.2% per turn with a 95% interval of [-40.5%, +13.4%] -- which INCLUDES ZERO,
-  so the effect is NOT ESTABLISHED and must not be quoted as a saving.
+  so the effect on the bill is NOT ESTABLISHED and must not be quoted as a saving.
+  The output cap has its own randomized trial, on Bash output only: docs/PRODUCTION_TELEMETRY.md
 
   The component ratios in this codebase (an outline ~90% smaller than its file, a repo map
   95%+ smaller than the concatenated source) are real and are NOT savings: their denominator
@@ -943,6 +990,23 @@ For more information, visit: https://github.com/jeranaias/attnroute
         action="store_true",
         help="Write Antigravity hooks to ./.agents/hooks.json instead of ~/.gemini/config/hooks.json",
     )
+
+    init_parser.add_argument("--router", action=argparse.BooleanOptionalAction, default=None,
+                             help="Also install the context router, or take it out (default: "
+                                  "keep what is there)")
+
+    subparsers.add_parser("uninstall", help="Take attnroute's hooks out again")
+
+    spend_parser = subparsers.add_parser(
+        "spend", help="Where your Claude Code usage goes, and what would lower it")
+    spend_parser.add_argument("--days", type=float, default=7, help="Days to look back (default 7)")
+    spend_parser.add_argument("--json", action="store_true")
+
+    ui_parser = subparsers.add_parser("ui", help="Open the local dashboard in your browser")
+    ui_parser.add_argument("--port", type=int, default=0, help="Port (default: any free one)")
+    ui_parser.add_argument("--no-open", action="store_true", help="Print the address only")
+
+    subparsers.add_parser("mcp", help="Run as an MCP server (notes and spend) for other assistants")
 
     # status command
     subparsers.add_parser("status", help="Show current status and configuration")
@@ -1052,7 +1116,7 @@ For more information, visit: https://github.com/jeranaias/attnroute
     lever_parser.add_argument("subcommand", nargs="?", default="show",
                               choices=["set", "show"])
     lever_parser.add_argument("name", nargs="?", default=None,
-                              help="cap_act or ledger_act (set only)")
+                              help="cap_act, ledger_act or nudge_act (set only)")
     lever_parser.add_argument("value", nargs="?", default=None,
                               help="on or off (set only)")
 
@@ -1111,6 +1175,10 @@ For more information, visit: https://github.com/jeranaias/attnroute
     # Dispatch to command handlers
     commands = {
         "init": cmd_init,
+        "uninstall": cmd_uninstall,
+        "spend": cmd_spend,
+        "ui": cmd_ui,
+        "mcp": cmd_mcp,
         "status": cmd_status,
         "report": cmd_report,
         "savings": cmd_savings,

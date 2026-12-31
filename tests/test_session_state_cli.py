@@ -181,11 +181,13 @@ def test_a_note_lands_on_the_session_the_CLI_actually_names(home, project):
 
 
 def test_the_note_is_not_filed_under_a_made_up_session(home, project):
-    """Positive control for the test above: with NO session in the environment the command
-    must fail, not quietly invent one."""
+    """With NO session in the environment the note goes to the folder, says so, and a new
+    session that starts in that folder gets it."""
     added = run(home, project, "note", "add", "a ruling", "--kind", "ruling")
-    assert added.returncode == 1
-    assert "no session id in the environment" in added.stderr
+    assert added.returncode == 0
+    assert str(project) in added.stderr
+    names = [p.name for p in (home / ".claude" / "attn_state" / "sessions").glob("*.json")]
+    assert len(names) == 1 and names[0].startswith("project-"), names
 
 
 def test_the_handback_reads_the_same_session(home, project):

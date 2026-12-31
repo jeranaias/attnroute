@@ -17,7 +17,7 @@ Quick start:
     attnroute status
 """
 
-__version__ = "1.2.2"
+__version__ = "1.3.0"
 __author__ = "jeranaias"
 __all__ = [
     "__version__",

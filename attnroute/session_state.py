@@ -1127,6 +1127,42 @@ def _emit(event: str, payload: dict, **fields) -> None:
         pass
 
 
+def project_key(project: Path | str) -> tuple:
+    """-> (state key, resolved folder) for notes that belong to a folder and not to a session.
+    Hashed, because the key becomes a file name."""
+    import hashlib
+
+    from attnroute.compat import normalize_path_key
+    path = Path(project).expanduser().resolve()
+    digest = hashlib.sha256(normalize_path_key(path).encode("utf-8", "surrogatepass")).hexdigest()
+    return f"project-{digest[:16]}", path
+
+
+def project_notes_text(project: Path | str, limit: int = 10, chars: int = 400) -> str:
+    """This folder's notes, as text for a new context window, or "" when it has none."""
+    try:
+        key, path = project_key(project)
+        notes = [n for n in load(key).get("notes") or [] if not n.get("superseded_by")]
+    except (OSError, ValueError, RuntimeError):
+        return ""
+    if not notes:
+        return ""
+    shown = sorted(notes[-limit:], key=lambda n: KIND_PRIORITY.get(n.get("kind"), 9))
+    more = f" ({len(notes) - limit} older not shown)" if len(notes) > limit else ""
+    return f"[attnroute] Notes saved for {path}{more}:\n" + "\n".join(
+        f"- {str(n.get('kind')).upper()}: {str(n.get('text'))[:chars]}" for n in shown)
+
+
+def startup_text(project: Path | str) -> str:
+    """Said once, when a session starts: how to keep a decision, and this folder's notes."""
+    command = note_command()["command"]
+    if os.name == "nt":
+        command = command.replace("\\", "/")      # Git Bash drops unquoted backslashes
+    tip = ("[attnroute] To keep a decision through a compaction, run: "
+           f"{command} note add --kind ruling \"<the decision>\"")
+    return "\n\n".join(t for t in (project_notes_text(project), tip) if t)
+
+
 def hook(payload: dict, repo: Path | str = ".") -> dict | None:
     """One hook event -> the payload to print, or None. Never raises on its own account."""
     event = str(payload.get("hook_event_name") or "")
@@ -1180,7 +1216,13 @@ def hook(payload: dict, repo: Path | str = ".") -> dict | None:
         state["last_handback_tokens"] = built["tokens"]
         state["turns_since_nudge"] = NUDGE_EVERY_TURNS      # a fresh window may be nudged
         out = {"hookSpecificOutput": {"hookEventName": "SessionStart",
-                                      "additionalContext": built["text"]}}
+                                      "additionalContext": "\n\n".join(
+                                          t for t in (built["text"], project_notes_text(repo))
+                                          if t)}}
+
+    elif event == "SessionStart" and payload.get("source") == "startup" and not agent:
+        return {"hookSpecificOutput": {"hookEventName": "SessionStart",
+                                       "additionalContext": startup_text(repo)}}
 
     elif event == "Stop":
         derive_facts(state, payload.get("transcript_path"))
@@ -1194,6 +1236,11 @@ def hook(payload: dict, repo: Path | str = ".") -> dict | None:
         alert = compact_alert(state, payload.get("transcript_path"),
                               repo=payload.get("cwd") or repo)
         due = nudge_due(state)
+        # Whatever is said here makes the model answer once more, over the whole context. So it
+        # is opt-in: `attnroute lever set nudge_act on`.
+        from attnroute.levers import acting as lever_on
+        if not lever_on("nudge_act"):
+            alert, due = {"due": False}, {"due": False}
         if alert["due"]:
             state["alerted_window"] = int(state.get("window", 0))
             # The denominator for `compaction_compliance`. Without it the early/at-the-wall
