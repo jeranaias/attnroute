@@ -237,6 +237,31 @@ def wrap(command: str, out_path: str) -> str:
     return f"exec 9>&1\n{show}\n{{\n{command}\n}} > {f} 2>&1\n"
 
 
+#: `wrap()` read backwards. The path is matched loosely because a home directory can hold a quote.
+_WRAPPED = re.compile(
+    r"\Aexec 9>&1\n__ar_show\(\) [^\n]*\n\{\n(?P<cmd>.*)\n\} > '[^\n]*' 2>&1\n?\Z", re.S)
+_MARKER = re.compile(
+    r"\[attnroute\] output capped: \d+ of (?P<full>\d+) chars shown \(head \d+ \+ tail \d+\)")
+
+
+def unwrap(command: str) -> str | None:
+    """The command `wrap()` was given, or None if this text is not its output.
+
+    WHY THIS EXISTS. PostToolUse is handed the REWRITTEN command, and the rewrite contains a
+    `trap`, so `eligible` declined every command the cap had acted on. The treated arm was never
+    logged: one live log held 19,353 held-out records and 0 treated ones, and `savings` said
+    NOT CHECKED for as long as the cap was on.
+    """
+    m = _WRAPPED.match(command)
+    return m.group("cmd") if m else None
+
+
+def full_chars(text: str) -> int | None:
+    """The size a capped result had before the cap, read from its own marker."""
+    m = _MARKER.search(text, 0, HEAD_CHARS + 200)
+    return int(m.group("full")) if m else None
+
+
 def capped_chars(n: int) -> int:
     """How many characters of an n-character result would reach the conversation."""
     return n if n <= CAP_CHARS else HEAD_CHARS + TAIL_CHARS + MARKER_TOKENS_EST * 4
@@ -287,6 +312,13 @@ def handle(payload: dict) -> dict | None:
     sid = str(payload.get("session_id") or "x")
     aid = payload.get("agent_id")
 
+    original = None
+    if event == "PostToolUse" and tool == "Bash" and isinstance(ti, dict):
+        raw = ti.get("command")
+        original = unwrap(raw) if isinstance(raw, str) else None
+        if original is not None:
+            ti = {**ti, "command": original}
+
     ok, why = eligible(tool, ti)
     if not ok:
         return None
@@ -301,12 +333,21 @@ def handle(payload: dict) -> dict | None:
 
     if event == "PostToolUse":
         # The measurement half, and the only half that runs while observing.
-        n = len(_result_text(payload))
+        # `chars` is what reached the conversation; `full_chars` is what the command printed.
+        text = _result_text(payload)
+        n = len(text)
+        full = full_chars(text) if original is not None else None
+        capped = full is not None
+        # A rewritten command WAS treated, whatever the lever says by the time it finishes.
+        treated = original is not None
+        if treated:
+            arm = {**arm, "arm": "cap"}
         would = max(0, _tokens(n) - _tokens(capped_chars(n)))
         _log({"event": "output_cap", "phase": "result", "session_id": sid, "agent_id": aid,
-              "chars": n, "would_save_tokens_est": would if n > CAP_CHARS else 0,
-              "capped": bool(act and arm["arm"] == "cap" and n > CAP_CHARS),
-              "acting": act, "acting_source": lever["source"],
+              "chars": n, "full_chars": full if capped else n,
+              "would_save_tokens_est": would if n > CAP_CHARS else 0,
+              "saved_tokens_est": max(0, _tokens(full) - _tokens(n)) if capped else 0,
+              "capped": capped, "acting": act or treated, "acting_source": lever["source"],
               "acting_why": lever["why"] or None, **arm})
         return None
 
