@@ -6,7 +6,6 @@ Provides constants, I/O helpers, session state, and token estimation
 used by all other attnroute modules.
 """
 import hashlib
-import io
 import json
 import os
 import subprocess
@@ -34,11 +33,17 @@ ATTN_STATE_GLOBAL = Path.home() / ".claude" / "attn_state.json"
 # ============================================================================
 
 def windows_utf8_io():
-    """Fix Windows cp1252 encoding for stdout/stderr. Call once at script top."""
-    if sys.stdout.encoding != 'utf-8':
-        sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
-    if sys.stderr.encoding != 'utf-8':
-        sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
+    """Fix Windows cp1252 encoding for stdout/stderr. Call once at script top.
+
+    The stream is changed in place. Putting a new wrapper in `sys.stdout` lost whatever the old
+    one still held, so piped output such as `attnroute status` came out without its first lines.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if (getattr(stream, "encoding", None) or "").lower() not in ("utf-8", "utf8"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (AttributeError, ValueError, OSError):
+                pass                              # a replaced stream that has no encoding to set
 
 
 # ============================================================================
