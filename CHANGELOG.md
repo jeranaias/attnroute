@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`output_cap` never logged the results it capped**: Claude Code hands PostToolUse the command PreToolUse rewrote, and the rewrite contains a `trap`, so the logger declined it as "sets its own trap". Only the held-out arm was recorded and `attnroute savings` stayed at NOT CHECKED. The logger now recovers the original command, records the treated arm (small results included), and logs the uncapped size and the tokens saved.
+
 ## [1.2.2] - 2026-11-19
 
 ### Security & Hardening (#41)
